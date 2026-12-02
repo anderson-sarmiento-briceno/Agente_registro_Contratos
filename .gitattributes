@@ -1,0 +1,4 @@
+# Todos los archivos de texto se guardan y se sacan con fin de línea LF (el de Linux),
+# en cualquier computador. Así un contrato.txt es idéntico en Windows, en el CI y en
+# Render, y la extracción da el mismo resultado en todos lados.
+* text=auto eol=lf

@@ -16,7 +16,7 @@
 | # | Paso | Fase | Estado |
 |---|---|---|---|
 | 1 | Preparación del entorno | F0 | ✅ |
-| 2 | Modelos de datos y validación de insumos | F0 | ⬜ |
+| 2 | Modelos de datos y validación de insumos | F0 | ✅ |
 | 3 | Base de herramientas y observabilidad | F0 | ⬜ |
 | 4 | Lectura del buzón | F1 | ⬜ |
 | 5 | Reglas de negocio configurables | F1 | ⬜ |
@@ -58,8 +58,13 @@
 ### Paso 2 · Modelos de datos y validación de insumos
 **Objetivo:** describir con Pydantic el correo, la fila del maestro y el comercial, y detectar los datos rotos antes de procesarlos, sin modificar nunca `datos/`.
 **Hecho cuando:** `validar_datos.py` revisa el buzón (cada `correo.json` y que sus adjuntos existan), el maestro CSV (encabezados exactos, tipos, `id_contrato` sin repetir) y `comerciales.json`, y reporta en lenguaje claro los **errores** (dato roto: el CI falla) separados de las **sugerencias** para el dueño del dato (dato mejorable: el CI no falla). Con los datos de ejemplo: 0 errores.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+- `dominio/modelos.py`: `Correo`, `Comercial` y `FilaMaestro`, estrictos (fechas `AAAA-MM-DD`, valor sin separadores, `true`/`false` exactos, NIT como texto) y con reglas entre campos (póliza ↔ tipo ↔ estado, fin ≥ inicio). `a_csv()` reescribe la fila idéntica.
+- `dominio/lectura.py`: lee buzón, maestro y comerciales sin caerse nunca; junta los problemas como error o sugerencia y sigue con el resto.
+- Un adjunto solo puede ser un nombre de archivo, nunca una ruta: un correo no puede apuntar fuera de su carpeta.
+- `scripts/validar_datos.py` en el CI. Con los datos de ejemplo: 0 errores y 0 sugerencias. 73 pruebas, las de datos rotos sobre una copia temporal.
+- `.gitattributes` fija el fin de línea LF, para que los textos sean idénticos en cualquier equipo.
 
 ### Paso 3 · Base de herramientas y observabilidad
 **Objetivo:** crear el contrato común de las herramientas (`Resultado`, decorador `@herramienta` y registro), los logs estructurados y la protección de datos personales.
@@ -229,6 +234,17 @@ _por completar_
 
 *Paso 1:* el código vive en `src/registro_contratos/` (estructura "src": las pruebas usan el paquete instalado). `config.py` define `RAIZ_PROYECTO`, desde donde se resuelven todas las rutas, y la configuración leída de variables de entorno o `.env`. El resto de las capas se agrega en los pasos siguientes.
 
+*Paso 2:* primera pieza del dominio (`dominio/`, que no importa nada de `api/` ni de `agente/`):
+
+```
+datos/ (solo lectura) ──▶ dominio/lectura.py ──▶ Lectura{datos, problemas}
+                               │ valida con
+                               ▼
+                         dominio/modelos.py  (Correo · Comercial · FilaMaestro)
+```
+
+Cada lectura devuelve lo que se leyó bien y la lista de problemas (error o sugerencia). Las herramientas de los pasos siguientes usarán estas mismas funciones.
+
 ## B3 · Núcleo determinista: buzón, clasificación, registro y alertas
 **Se alimenta de:** Pasos 4, 5, 7, 8 y 9.
 **Objetivo:** explicar cómo se lee el buzón, cómo se aplican RN1–RN11, cómo se escribe el maestro sin corromperlo y cómo se arman las alertas.
@@ -280,6 +296,7 @@ uv sync                                  # instala Python y dependencias exactas
 uv run ruff check . ; uv run mypy        # estilo y tipos
 uv run pytest                            # pruebas
 uv run python scripts/regenerar_html.py  # tras editar un .md de documentación
+uv run python scripts/validar_datos.py   # (Paso 2) revisa datos/: errores y sugerencias
 ```
 
 Variables (copiar `.env.example` como `.env`): `ANTHROPIC_API_KEY` (opcional; sin ella el núcleo funciona), `LLM_MODELO` (por defecto `claude-haiku-5-5`) y `LLM_ESFUERZO` (se define en el Paso 11).
@@ -318,11 +335,17 @@ _por completar_
 |---|---|---|---|---|
 | D1–D8 | Ver la sección 16 del plan. | | | Plan |
 | D9 | Las dependencias se agregan en el paso que las usa. | Instalar todo el stack desde el Paso 1. | Cada dependencia queda justificada por el código que la usa, y el lockfile crece de a poco. | 1 |
+| D10 | Los modelos son estrictos y no "arreglan" formatos (`420.000.000` en el maestro es error). | Aceptar formatos de más y convertirlos. | El maestro tiene un solo formato; convertir los formatos de los contratos es trabajo de la extracción (Paso 6). | 2 |
+| D11 | La lectura junta los problemas en una lista en vez de lanzar excepciones. | Fallar en el primer error. | Un dato malo no tumba el lote y el dueño del dato ve todos los problemas de una vez. | 2 |
+| D12 | Valor como `Decimal`, NIT como texto. | `float` e `int`. | `float` redondea decimales; `int` borra el cero inicial de un RTN. | 2 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
 **Objetivo:** los supuestos tomados al interpretar el plan y los datos (parte de la sección 18.2 del plan), y cómo se resolvieron las preguntas abiertas de la 18.3.
-_por completar_
+
+- *(Paso 2)* Un remitente que no está en `comerciales.json` **no** es un problema del dato: es un caso del negocio (RN10) y se reporta al procesar el mensaje (Paso 4), no en `validar_datos.py`.
+- *(Paso 2)* Los tipos de póliza permitidos son los cuatro de la sección 1 del plan: `cumplimiento`, `calidad`, `salarios_prestaciones` y `responsabilidad_civil`.
+- *(Paso 2)* Un correo con un adjunto faltante se lee igual (con el error): más adelante se rechaza con su motivo (RN4).
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -336,6 +359,7 @@ _por completar_
 | Paso | Asistente | Para qué | Qué se descartó y por qué |
 |---|---|---|---|
 | 1 | Claude Code | Configuración del repositorio, `config.py`, `regenerar_html.py`, pruebas y CI. | Revisar el formato con `ruff format` en el CI: reescribiría archivos de forma automática y aquí el código se edita a mano. Queda solo `ruff check`. |
+| 2 | Claude Code | Modelos, lectura, `validar_datos.py` y pruebas con datos rotos a propósito. | Validar el formato del slug del cliente en la ruta: su regla (sufijos societarios) llega en el Paso 5. Avisar en `validar_datos.py` los remitentes no registrados: es un caso del negocio, no un dato roto. |
 
 ---
 

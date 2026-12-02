@@ -26,7 +26,8 @@ Léelo completo antes de trabajar en este proyecto.
 - ✅ Planeación terminada: `PLAN-agente-registro-contratos.md` (19 secciones, 7 herramientas, RN1–RN11, D1–D8 y la regla de gobierno) y `SOLUCION.md` (22 pasos).
 - ✅ Datos de ejemplo en `datos/` (buzón con 6 mensajes, `maestro-contratos.csv`, `comerciales.json`), copiados tal cual, sin modificar.
 - ✅ **Paso 1 · Preparación del entorno**: repositorio git propio en esta carpeta (rama `main`), `pyproject.toml` con uv (pydantic, pydantic-settings; dev: ruff, mypy, pytest), `config.py` con `RAIZ_PROYECTO` y la configuración, `.env.example`, `.gitignore`, CI (`.github/workflows/ci.yml`) y `scripts/regenerar_html.py`. 10 pruebas en verde.
-- ⬜ **Siguiente: Paso 2 · Modelos de datos y validación de insumos** (`dominio/modelos.py`, `dominio/lectura.py`, `scripts/validar_datos.py`).
+- ✅ **Paso 2 · Modelos de datos y validación de insumos**: `dominio/modelos.py` (`Correo`, `Comercial`, `FilaMaestro`, estrictos, con `a_csv()`), `dominio/lectura.py` (devuelve `Lectura{datos, problemas}`, nunca se cae) y `scripts/validar_datos.py` en el CI: 0 errores y 0 sugerencias con los datos de ejemplo. `.gitattributes` fija LF. 73 pruebas en verde.
+- ⬜ **Siguiente: Paso 3 · Base de herramientas y observabilidad** (`herramientas/base.py`: `Resultado`, `@herramienta`, registro; `out/log.jsonl` sin datos personales).
 - Las dependencias se agregan en el paso que las usa (D9 en B15).
 - Nota: el plan dice "ver también 17.3" en la fila de `msg-006` (sección 10); debería decir 18.3. Sin corregir: pendiente de tu visto bueno.
 - Preguntas abiertas para decidir en el camino (sección 18.3 del plan): `fecha_inicio` de `msg-006` sin día, póliza condicional de `msg-006`, póliza tras un otrosí que amplía el plazo (RN9).
