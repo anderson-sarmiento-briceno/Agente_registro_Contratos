@@ -216,7 +216,7 @@ Extraer, clasificar y registrar es trabajo **determinista**: es mejor resolverlo
 | # | Regla |
 |---|---|
 | RN1 | **Duplicado**: mismo `id_contrato` y mismos `valor`, `fecha_inicio` y `fecha_fin`. No se escribe nada; se reporta y el mensaje queda procesado. |
-| RN2 | **Actualización**: mismo `id_contrato` (o mismo `nit_cliente` y un `objeto` con similitud ≥ 0.9) y algún campo distinto, o el documento es un otrosí. Se actualiza la fila y el cambio queda en `historial.jsonl`. |
+| RN2 | **Actualización**: mismo `id_contrato` (o mismo `nit_cliente` con el mismo `valor`, `fecha_inicio` y `fecha_fin`, o mismo `nit_cliente` y un `objeto` con similitud ≥ 0.9) y algún campo distinto, o el documento es un otrosí. Se actualiza la fila y el cambio queda en `historial.jsonl`. Si el cliente ya tiene contratos en el maestro pero ninguno coincide, el contrato es nuevo y se avisa para que la analista revise que no sea el mismo. Un otrosí de un contrato que no está en el maestro se **rechaza** con ese motivo. *(Ajustada en el Paso 7: en el maestro el objeto es un título corto y en el contrato un párrafo, así que la similitud sola no reconoce un reenvío.)* |
 | RN3 | **Nuevo**: no hay coincidencia. Se inserta. El `id_contrato` es el número tal como aparece en el documento; si no tiene, se genera `AUTO-<año>-<secuencia>`. |
 | RN4 | **Rechazado**: sin adjunto de contrato, o un texto sin partes ni objeto identificables. Se reporta con el motivo. |
 | RN5 | Un campo con confianza < 0.8, o en conflicto con el maestro (por ejemplo, el mismo `id_contrato` con otro NIT), va a `requiere_revision`. `contratos_registrar` no escribe hasta que la analista confirme cada uno (HU-4). |
@@ -526,7 +526,7 @@ El prompt se **versiona** y cada cambio se valida con las evaluaciones (sección
 | `msg-003` | Otrosí No. 1 del CT-2026-011 (Minera Los Andes): amplía el plazo y el valor. | `actualizacion`: fila modificada (valor y `fecha_fin`) y línea en el historial. |
 | `msg-004` | Reenvío del CT-2026-012 (Clínica San Rafael), que ya está en el maestro. | `duplicado`, sin escritura. |
 | `msg-005` | Correo con una cotización, sin contrato. | `rechazado`, con motivo. |
-| `msg-006` | Contrato marco de Distribuidora Caribe por demanda, plazo en meses, remitente que no está en `comerciales.json`. | `nuevo` con `requiere_revision` (valor y `fecha_fin`; ver también 17.3). No se registra hasta confirmar. |
+| `msg-006` | Contrato marco de Distribuidora Caribe por demanda, plazo en meses, remitente que no está en `comerciales.json`. | `nuevo` con `requiere_revision` (`valor`, `fecha_inicio`, `fecha_fin` y `requiere_poliza`; ver también 18.3). No se registra hasta confirmar. |
 
 ---
 

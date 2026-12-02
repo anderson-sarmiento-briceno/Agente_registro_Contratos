@@ -31,11 +31,11 @@ Léelo completo antes de trabajar en este proyecto.
 - ✅ **Paso 4 · Lectura del buzón**: `dominio/documentos.py` (contrato / otrosí / otro, por contenido), `dominio/buzon.py` (`listar_pendientes`), `dominio/procesados.py` (formato de `out/procesados.json`), `dominio/texto.py` (`normalizar`) y la herramienta `contratos_leer_buzon` en `herramientas/contratos.py`. 136 pruebas en verde.
 - ✅ **Paso 5 · Reglas de negocio configurables**: `config/reglas.yaml` (umbrales, alertas, fecha de corte, empresa propia, países, monedas, sufijos) y `dominio/reglas.py` (`cargar_reglas`, `identificar_pais`, `paises_por_domicilio`, `monedas_en_texto`, `slug_cliente`). `Contexto.reglas()` las carga una vez. Los mensajes de error en español pasaron a `dominio/validacion.py`. 182 pruebas en verde.
 - ✅ **Paso 6 · Extracción con confianza**: `dominio/extraccion/` (`confianza.py` con la tabla fija `CONFIANZA_POR_METODO`, `CampoExtraido[T]` y `ContratoExtraido`; `fechas.py`, `valores.py`, `partes.py`, `polizas.py`, `extractor.py` con `extraer_contrato` → `Extraccion{contrato, nombres_sensibles}`, `almacen.py` para `out/extracciones/<mensaje_id>.json`), `dominio/archivos.py` (`escribir_texto_seguro`: temporal + `os.replace`), `buzon.documentos_del_mensaje` (compartido con el Paso 4) y la herramienta `contratos_extraer`. `tipos_poliza` agregado a `reglas.yaml`. Las 3 preguntas de la 18.3 quedaron resueltas (ver B16). Pruebas *golden* en `tests/golden/`. 255 pruebas en verde.
-- ⬜ **Siguiente: Paso 7 · Validación y clasificación** (`contratos_validar`: lee la extracción guardada, RN1–RN5, primero por NIT, rapidfuzz para el objeto, `requiere_revision[]` y `diferencias[]`).
-- Para el Paso 8: decidir qué hacer al re-extraer un mensaje que ya tiene campos confirmados; los ids AUTO deben mirar también la copia de trabajo del maestro; RN9 (otrosí que amplía plazo → `estado_poliza` pendiente).
+- ✅ **Paso 7 · Validación y clasificación**: `dominio/clasificacion.py` (`clasificar`, `rechazar`, `Validacion`, `Revision`, `Diferencia`; busca por número → NIT+valor+fechas → NIT+objeto), `texto.similitud` (rapidfuzz `token_set_ratio`), `leer_maestro(raiz, ruta=None)` y la herramienta `contratos_validar` (usa `out/sharepoint/maestro-contratos.csv` si existe). RN2 ajustada en el plan con tu visto bueno (D30–D32); la nota de `msg-006` y el "17.3" del plan ya están corregidos. 285 pruebas en verde.
+- ⬜ **Siguiente: Paso 8 · Confirmación de campos, registro y archivo** (`contratos_confirmar_campo` con `requiere_confirmacion=True`, `contratos_registrar`: copia de trabajo del maestro, inserción o actualización, archivo del documento, `historial.jsonl`, `procesados.json`).
+- Para el Paso 8: decidir qué hacer al re-extraer un mensaje que ya tiene campos confirmados; RN9 (otrosí que amplía plazo → `estado_poliza` pendiente; validar ya avisa); registrar vuelve a clasificar (D35), no guarda la validación. Los ids AUTO ya miran la copia de trabajo del maestro.
 - Recordatorio para el Paso 20: el contenedor debe copiar `config/` además del código.
 - Las dependencias se agregan en el paso que las usa (D9 en B15).
-- Nota: el plan dice "ver también 17.3" en la fila de `msg-006` (sección 10); debería decir 18.3. Sin corregir: pendiente de tu visto bueno.
 
 Actualiza esta sección cada vez que se cierre un paso.
 
@@ -110,7 +110,7 @@ tests/                      # unit · golden · evals
 - `maestro-contratos.csv`: el maestro congelado al 2026-05-30 (8 contratos).
 - `comerciales.json`: los 3 comerciales registrados.
 
-Resultado esperado: `msg-001` y `msg-002` nuevos, `msg-003` actualización (otrosí del CT-2026-011), `msg-004` duplicado, `msg-005` rechazado (cotización) y `msg-006` nuevo con campos en revisión (no se registra hasta confirmar).
+Resultado esperado: `msg-001` y `msg-002` nuevos, `msg-003` actualización (otrosí del CT-2026-011), `msg-004` duplicado, `msg-005` rechazado (cotización) y `msg-006` nuevo con campos en revisión (valor, fecha_inicio, fecha_fin, requiere_poliza; no se registra hasta confirmar).
 
 **`datos/` no se modifica por código.** Si a un dato le falta algo, se reporta como **sugerencia** para el dueño del dato, nunca se "arregla". `validar_datos.py` separa los **errores** (dato roto: el CI falla) de las **sugerencias** (dato mejorable: el CI no falla). Un cambio a mano solo con mi autorización explícita.
 

@@ -1,9 +1,10 @@
-"""Utilidades de texto compartidas por el dominio.
-
-Más adelante se agregan aquí el "slug" del cliente y la similitud del objeto (Pasos 5 y 7).
+"""Utilidades de texto compartidas por el dominio: normalizar y comparar textos.
+(El "slug" del cliente quedó en reglas.py porque usa los sufijos societarios.)
 """
 
 import unicodedata
+
+from rapidfuzz import fuzz
 
 
 def normalizar(texto: str) -> str:
@@ -16,3 +17,14 @@ def normalizar(texto: str) -> str:
     descompuesto = unicodedata.normalize("NFKD", texto)
     sin_tildes = "".join(c for c in descompuesto if not unicodedata.combining(c))
     return sin_tildes.upper()
+
+
+def similitud(a: str, b: str) -> float:
+    """Qué tan parecidos son dos textos, de 0 (nada) a 1 (iguales). Se usa para comparar
+    el objeto de dos contratos (RN2).
+
+    Se usa token_set_ratio de rapidfuzz: compara las PALABRAS, sin importar el orden ni
+    las repetidas, y si todas las palabras de un texto están en el otro, da 1. Por eso
+    "Mesa de servicio TI" y "mesa de servicio TI nivel 1" se parecen mucho. Antes se
+    normalizan los dos (sin tildes ni mayúsculas) para que no cuenten como diferencia."""
+    return fuzz.token_set_ratio(normalizar(a), normalizar(b)) / 100

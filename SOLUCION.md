@@ -21,7 +21,7 @@
 | 4 | Lectura del buzón | F1 | ✅ |
 | 5 | Reglas de negocio configurables | F1 | ✅ |
 | 6 | Extracción con confianza | F1 | ✅ |
-| 7 | Validación y clasificación | F1 | ⬜ |
+| 7 | Validación y clasificación | F1 | ✅ |
 | 8 | Confirmación de campos, registro y archivo | F1 | ⬜ |
 | 9 | Alertas y consulta del maestro | F1 | ⬜ |
 | 10 | Demostración sin modelo y pruebas *golden* | F1 | ⬜ |
@@ -125,8 +125,17 @@
 ### Paso 7 · Validación y clasificación
 **Objetivo:** decidir si cada contrato es nuevo, una actualización, un duplicado o se rechaza, sin ensuciar el maestro.
 **Hecho cuando:** `contratos_validar` lee la extracción guardada y aplica RN1–RN5: busca primero por NIT, compara el objeto con rapidfuzz, devuelve `clasificacion`, `id_contrato_existente`, `requiere_revision[]` y `diferencias[]`. Resultado con los datos de referencia: `msg-001` y `msg-002` nuevos, `msg-003` actualización, `msg-004` duplicado, `msg-005` rechazado y `msg-006` nuevo con campos en revisión.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente ya sabe qué hacer con cada contrato. Lo compara con el maestro y dice si es **nuevo**, si **actualiza** uno que ya está, si es un **duplicado** o si se **rechaza**. También explica por qué, qué cambia y qué debe revisar la analista. Todavía no escribe nada: eso es el Paso 8.
+- **Cómo busca si el contrato ya existe** (`dominio/clasificacion.py`), de la señal más fuerte a la más débil: 1) el mismo número; 2) el mismo NIT con el mismo valor y las mismas fechas, que es un reenvío sin número o con el número mal escrito; 3) el mismo NIT con un objeto parecido.
+- **Qué decide:** si lo encuentra y nada cambia, es un **duplicado** (RN1). Si cambia algo, o si es un otrosí, es una **actualización** (RN2) y lista las diferencias; por ejemplo, para `msg-003`: valor 350000 → 520000.00 y fin 2027-05-01 → 2027-11-01. Si no lo encuentra, es **nuevo** (RN3).
+- **Avisa lo dudoso sin adivinar:** si el cliente ya tiene otro contrato en el maestro pero no coincide, el contrato es nuevo y aparece el aviso "el cliente ya tiene en el maestro: CT-2025-018; revise que no sea el mismo". Un otrosí de un contrato que no está en el maestro se rechaza, porque no hay fila que actualizar.
+- **Qué va a revisión** (RN5): los campos dudosos de la extracción, cada uno con su motivo, y los **conflictos** con el maestro; por ejemplo, el mismo número con otro NIT.
+- **Otros avisos:** si un otrosí amplía el plazo de un contrato con póliza, avisa que la póliza quedará pendiente (RN9). Si el remitente no está en la lista de comerciales, también avisa (RN10).
+- **La herramienta `contratos_validar`** lee la extracción guardada, no lo que diga el modelo. La cotización `msg-005` se rechaza aunque nunca se haya extraído. Compara con la copia de trabajo del maestro (`out/sharepoint/`) si ya existe; así, un contrato registrado en esta misma sesión ya cuenta.
+- **La similitud del objeto** (`dominio/texto.py`, con rapidfuzz) compara las palabras sin importar el orden ni las tildes.
+- **Resultado con los ejemplos:** `msg-001` y `msg-002` nuevos (con aviso), `msg-003` actualización, `msg-004` duplicado, `msg-005` rechazado y `msg-006` nuevo con 4 campos en revisión. 285 pruebas.
 
 ### Paso 8 · Confirmación de campos, registro y archivo
 **Objetivo:** escribir en el maestro solo lo que está limpio, archivar el documento y dejar historial de cada cambio.
@@ -328,6 +337,23 @@ Resultado con los 6 mensajes de ejemplo: cinco traen contrato u otrosí (`msg-00
 
 Para cambiar una regla: se edita el archivo y se corre `uv run python scripts/validar_datos.py`, que dice si quedó bien escrito.
 
+**Clasificar (Paso 7).** `contratos_validar` compara la extracción guardada con el maestro:
+
+| Pregunta | Si la respuesta es sí |
+|---|---|
+| ¿El correo no trae contrato ni otrosí? | **rechazado** (RN4), con el motivo |
+| ¿El mismo número está en el maestro? | lo encontró |
+| ¿No, pero el mismo NIT tiene el mismo valor, inicio y fin? | lo encontró (un reenvío sin número o con otro número; el número va a revisión si el documento trae uno distinto) |
+| ¿No, pero el mismo NIT tiene un objeto parecido (≥ 0.9)? | lo encontró |
+| ¿Lo encontró y no cambia nada? | **duplicado** (RN1): no se escribe |
+| ¿Lo encontró y cambia algo, o es un otrosí? | **actualización** (RN2), con las diferencias |
+| ¿Es un otrosí y no encontró su contrato? | **rechazado**: no hay fila que actualizar |
+| ¿No lo encontró? | **nuevo** (RN3); si el cliente ya tiene contratos, se avisa |
+
+- **Qué cuenta como cambio:** valor, moneda, fechas y póliza. El nombre del cliente y el objeto no cuentan, porque pueden estar escritos distinto sin que el contrato cambie.
+- **Qué va a revisión** (RN5): los campos dudosos de la extracción, y los conflictos con el maestro (el mismo contrato con otro NIT o país, o con otro número).
+- **Con qué maestro compara:** la copia de trabajo de `out/sharepoint/` si ya existe; si no, el de `datos/`. Si el maestro tiene filas dañadas, se detiene: saltarse una fila haría pasar un contrato existente por nuevo.
+
 ## B4 · Estrategia de extracción y confianza
 **Se alimenta de:** Pasos 5 y 6.
 **Objetivo:** cómo se encuentran las partes, el valor, el plazo y la póliza; cómo se calcula la confianza; dónde entra el modelo y dónde no.
@@ -437,7 +463,7 @@ _por completar_
 |---|---|---|---|
 | HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados | Que la analista diga "el de Distribuidora Caribe" y el agente lo encuentre en la lista: es comportamiento del agente (Pasos 12 y 13). |
 | HU-2 Extraer los datos | 5, 6 | ✅ Paso 6: `contratos_extraer` extrae los campos con confianza y método, maneja otrosíes y contratos marco, y guarda en `out/extracciones/` | Contratos en PDF (F4). Probar con contratos reales para ampliar los patrones (ciudades, formas de escribir fechas y cláusulas). |
-| HU-3 Validar y clasificar | 7 | ⬜ | |
+| HU-3 Validar y clasificar | 7 | ✅ Paso 7: `contratos_validar` clasifica con RN1 a RN5, busca primero por número y luego por NIT, devuelve los campos en revisión con su motivo, las diferencias y los avisos (RN9, RN10) | Ajustar el umbral de similitud con contratos reales. Con el tiempo, guardar en el maestro el objeto completo de los contratos viejos, para que la similitud también los reconozca. |
 | HU-4 Confirmar los campos dudosos | 8, 14 | ⬜ | |
 | HU-5 Registrar y archivar | 8 | ⬜ | |
 | HU-6 Alertar | 9 | ⬜ | |
@@ -473,6 +499,13 @@ _por completar_
 | D27 | El correo nunca cambia un valor del contrato; si lo contradice, el campo baja a 0.5 y va a revisión. | Tomar como cierto lo que dice el correo. | El documento firmado es la fuente; el correo es contenido externo (principio 6). | 6 |
 | D28 | Los nombres de los representantes salen de la extracción por aparte y no se guardan en `out/extracciones/`. | Guardarlos con el contrato. | No los necesita ningún paso siguiente y así no pueden llegar al modelo (principio 5). | 6 |
 | D29 | `out/extracciones/` y luego el maestro se escriben en un archivo temporal que reemplaza al original de un solo golpe. | Escribir directo sobre el archivo. | Si el programa se cae a mitad, el archivo anterior queda intacto. | 6 |
+| D30 | RN2 reconoce también un reenvío por **el mismo NIT, valor, inicio y fin** (cambio del plan, aprobado). | Solo número o similitud del objeto, como decía el plan. | En el maestro el objeto es un título corto y en el contrato un párrafo: el mismo contrato saca 0.83 y otro del mismo cliente 0.69. La similitud sola no reconoce un reenvío. | 7 |
+| D31 | Si el cliente ya tiene contratos y ninguno coincide, el contrato es nuevo **con un aviso**. | Bajar el umbral de similitud para que coincida. | No hay un umbral que separe bien los casos; mejor que lo decida la analista. | 7 |
+| D32 | Un otrosí de un contrato que no está en el maestro se **rechaza** con el motivo. | Registrarlo como contrato nuevo. | Un otrosí no trae todos los datos: quedaría una fila incompleta. | 7 |
+| D33 | Para decir "cambió" se comparan valor, moneda, fechas y póliza; no el nombre del cliente ni el objeto. El NIT y el país se revisan como conflicto. | Comparar todos los campos. | El nombre y el objeto suelen estar escritos distinto aunque sea el mismo contrato: todo saldría "actualización". | 7 |
+| D34 | Si cambia la póliza o la moneda pero no el valor ni las fechas, es actualización (no duplicado). | Seguir RN1 al pie de la letra (solo valor y fechas). | Así no se pierde un cambio real; RN2 dice "algún campo distinto". | 7 |
+| D35 | La clasificación **no se guarda**: registrar (Paso 8) la vuelve a calcular. | Guardar el resultado de validar. | Registrar nunca usa una clasificación vieja (el maestro pudo cambiar) ni una que venga del modelo. | 7 |
+| D36 | `contratos_validar` rechaza un mensaje sin contrato aunque no se haya extraído. | Exigir extraer antes. | La cotización no tiene nada que extraer; así el agente la cierra en un solo paso. | 7 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -490,6 +523,8 @@ _por completar_
 - *(Paso 6, pregunta 18.3)* Cuando un otrosí amplía el plazo de un contrato con póliza (`msg-003`), la póliza debe ampliarse: `estado_poliza` quedará **pendiente** al registrar (RN9, Paso 8).
 - *(Paso 6)* Un plazo de N meses termina el día anterior al mismo día N meses después (15-ago → 14-ago). Si ese día no existe (31-ene + 1 mes), termina el último día del mes.
 - *(Paso 6)* El año de un `AUTO-<año>-<secuencia>` es el del inicio del contrato; si no hay inicio, el de la firma; si tampoco, el de hoy.
+- *(Paso 7)* Un mismo cliente no tiene dos contratos distintos con exactamente el mismo valor, inicio y fin. Por eso esa coincidencia basta para decir que es el mismo contrato.
+- *(Paso 7)* Un dato que no se encontró en el documento no es "igual" ni "distinto" al del maestro: no se compara y no cambia nada (ya está en revisión por su confianza 0).
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -508,6 +543,7 @@ _por completar_
 | 4 | Claude Code | Detección del tipo de documento, `contratos_leer_buzon`, formato de `procesados.json` y pruebas. | Una primera versión de `procesados.py` tenía una línea sin sentido y un import dentro de una función; se reescribió antes de probar. |
 | 5 | Claude Code | `config/reglas.yaml`, carga y validación, preguntas con las reglas (país, moneda, carpeta del cliente) y pruebas. | Dejar los mensajes de error en `lectura.py`: habría creado una dependencia circular con `reglas.py`; se movieron a `validacion.py`. |
 | 6 | Claude Code | Fechas, cifras, partes, pólizas, extractor, `contratos_extraer`, escritura segura y pruebas *golden* de los 6 mensajes. | Un cálculo del fin del plazo que daba el 27 de febrero para un inicio el 31 de enero; se corrigió con una prueba. Un patrón del número del contrato con dos grupos casi iguales; se simplificó. |
+| 7 | Claude Code | Medición de la similitud con los datos reales (que mostró el problema de RN2), clasificación, `contratos_validar` y pruebas por regla. | Una medida de similitud (WRatio) que daba 0.86 en todos los casos, iguales o distintos: no servía para distinguir. Comparar el objeto y el nombre para decir "cambió": todo habría sido actualización. |
 
 ---
 

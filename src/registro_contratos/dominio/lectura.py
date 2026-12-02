@@ -185,10 +185,13 @@ def leer_comerciales(raiz: Path) -> Lectura[Comercial]:
 
 
 # --- Maestro ---------------------------------------------------------------------------
-def leer_maestro(raiz: Path) -> Lectura[FilaMaestro]:
-    """Lee datos/maestro-contratos.csv: encabezados exactos, cada fila válida y sin
-    id_contrato repetido. Usa el módulo csv (no pandas) para no cambiar tipos ni formatos."""
-    ruta = raiz / CARPETA_DATOS / ARCHIVO_MAESTRO
+def leer_maestro(raiz: Path, ruta: Path | None = None) -> Lectura[FilaMaestro]:
+    """Lee el maestro: encabezados exactos, cada fila válida y sin id_contrato repetido.
+    Usa el módulo csv (no pandas) para no cambiar tipos ni formatos.
+
+    Sin `ruta`, lee el original (datos/maestro-contratos.csv). Con `ruta`, lee otro archivo
+    con el mismo formato: la copia de trabajo de out/sharepoint/ (RN6)."""
+    ruta = ruta if ruta is not None else raiz / CARPETA_DATOS / ARCHIVO_MAESTRO
     archivo = _relativa(ruta, raiz)
     lectura: Lectura[FilaMaestro] = Lectura()
     texto = _leer_texto(ruta, raiz, lectura.problemas)
