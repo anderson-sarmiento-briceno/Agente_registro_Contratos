@@ -7,13 +7,14 @@ Para cada mensaje pendiente se arma un resumen CORTO. Lo que NO va en el resumen
 """
 
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from registro_contratos.dominio.documentos import Deteccion, detectar_documento
+from registro_contratos.dominio.documentos import detectar_documento
 from registro_contratos.dominio.lectura import (
     ARCHIVO_COMERCIALES,
     leer_adjunto,
@@ -88,22 +89,11 @@ def revisar_mensaje(
     avisos: list[str] = []
 
     # 1. ¿Qué trae cada adjunto? Se lee el texto y se decide por su contenido.
-    contractuales: list[tuple[str, Deteccion]] = []
-    motivos_no_contrato: list[str] = []
-    for nombre in correo.adjuntos:
-        lectura = leer_adjunto(raiz, correo.id, nombre)
-        if not lectura.datos:
-            motivos_no_contrato.append(f"el adjunto {nombre} no se pudo leer o está vacío")
-            continue
-        deteccion = detectar_documento(lectura.datos[0], siglas)
-        if deteccion.tipo == "otro":
-            motivos_no_contrato.append(f"{nombre}: {deteccion.motivo}")
-        else:
-            contractuales.append((nombre, deteccion))
+    contractuales, motivos_no_contrato = documentos_del_mensaje(raiz, correo, siglas)
 
     # 2. Un mensaje trae un solo documento contractual (supuesto 18.2 del plan).
     if len(contractuales) > 1:
-        nombres = ", ".join(nombre for nombre, _ in contractuales)
+        nombres = ", ".join(d.adjunto for d in contractuales)
         avisos.append(
             f"{correo.id}: trae más de un documento contractual ({nombres}); "
             f"se toma solo el primero. Conviene pedir un documento por correo."
@@ -118,10 +108,10 @@ def revisar_mensaje(
         )
 
     if contractuales:
-        nombre, deteccion = contractuales[0]
-        tipo: TipoDocumentoMensaje = "contrato" if deteccion.tipo == "contrato" else "otrosi"
-        adjunto_contrato: str | None = nombre
-        motivo = deteccion.motivo
+        documento = contractuales[0]
+        tipo: TipoDocumentoMensaje = documento.tipo
+        adjunto_contrato: str | None = documento.adjunto
+        motivo = documento.motivo
     else:
         tipo = "ninguno"
         adjunto_contrato = None
@@ -141,3 +131,37 @@ def revisar_mensaje(
         remitente_registrado=comercial is not None,
     )
     return mensaje, avisos
+
+
+@dataclass(frozen=True)
+class DocumentoContractual:
+    """Un adjunto que es un contrato u otrosí, con su texto (para extraerlo)."""
+
+    adjunto: str
+    tipo: Literal["contrato", "otrosi"]
+    motivo: str
+    texto: str
+
+
+def documentos_del_mensaje(
+    raiz: Path, correo: Correo, siglas: Sequence[str]
+) -> tuple[list[DocumentoContractual], list[str]]:
+    """Revisa cada adjunto por su CONTENIDO. Devuelve los documentos contractuales (en
+    orden) y, para los demás adjuntos, por qué no lo son. Lo usan la revisión del buzón
+    (Paso 4) y la extracción (Paso 6), para que las dos decidan exactamente igual."""
+    contractuales: list[DocumentoContractual] = []
+    motivos_no_contrato: list[str] = []
+    for nombre in correo.adjuntos:
+        lectura = leer_adjunto(raiz, correo.id, nombre)
+        if not lectura.datos:
+            motivos_no_contrato.append(f"el adjunto {nombre} no se pudo leer o está vacío")
+            continue
+        texto = lectura.datos[0]
+        deteccion = detectar_documento(texto, siglas)
+        if deteccion.tipo == "otro":
+            motivos_no_contrato.append(f"{nombre}: {deteccion.motivo}")
+        else:
+            contractuales.append(
+                DocumentoContractual(nombre, deteccion.tipo, deteccion.motivo, texto)
+            )
+    return contractuales, motivos_no_contrato

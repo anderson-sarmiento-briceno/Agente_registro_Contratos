@@ -20,7 +20,7 @@
 | 3 | Base de herramientas y observabilidad | F0 | ✅ |
 | 4 | Lectura del buzón | F1 | ✅ |
 | 5 | Reglas de negocio configurables | F1 | ✅ |
-| 6 | Extracción con confianza | F1 | ⬜ |
+| 6 | Extracción con confianza | F1 | ✅ |
 | 7 | Validación y clasificación | F1 | ⬜ |
 | 8 | Confirmación de campos, registro y archivo | F1 | ⬜ |
 | 9 | Alertas y consulta del maestro | F1 | ⬜ |
@@ -110,8 +110,17 @@
 ### Paso 6 · Extracción con confianza
 **Objetivo:** convertir el texto del contrato en datos estructurados, con la confianza y el método de cada campo, sin inventar nada.
 **Hecho cuando:** `contratos_extraer` devuelve el esquema del maestro con `confianza` y `metodo` por campo (sección 9.2 del plan) y lo guarda en `out/extracciones/<mensaje_id>.json`. Lee fechas en palabras, plazos en meses, valores con punto o coma de miles, contratos por demanda y otrosíes. Un campo ausente queda `null` con confianza 0. Texto vacío, fecha inválida o moneda desconocida devuelven `{ok: false, error}` claro. Los 6 mensajes de referencia tienen una prueba con su extracción esperada.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente ya lee un contrato y saca sus datos (número, cliente, NIT, país, objeto, valor, moneda, fechas y póliza). A cada dato le pone una nota de confianza de 0 a 1 que dice qué tan seguro está, y explica cómo lo encontró. Lo dudoso queda marcado para que la analista lo revise. Lo que no está en el texto queda vacío: nunca se inventa.
+- **La confianza no se pone "a ojo"** (`extraccion/confianza.py`): cada forma de encontrar un dato tiene su número fijo en una tabla. Por ejemplo, una fecha escrita en el contrato vale 0.95, una fecha calculada con "doce meses" vale 0.85 y una firma sin día vale 0.5. Si un campo queda en revisión, su método dice por qué.
+- **Fechas como las escribe un contrato** (`extraccion/fechas.py`): entiende "a los doce (12) días del mes de agosto de 2026", "quince (15) de agosto de 2026" y "doce (12) meses". Calcula el fin de un plazo (15-ago-2026 + 12 meses → 14-ago-2027). Una fecha que no existe, como el 30 de febrero, es un error claro: no se corrige sola.
+- **Cifras con punto o con coma** (`extraccion/valores.py`): "265.000.000" (Colombia), "120,000.00" (Ecuador) y "1.250,50" dan el número correcto. Un contrato marco que "no tiene un valor determinado" queda con valor 0 y en revisión. Una moneda que no está en las reglas (euros) es un error claro.
+- **¿Quién es el cliente?** (`extraccion/partes.py`): de "Entre … identificada con NIT …" se toman las dos partes; el cliente es la que no tiene el NIT de Periferia. Su país sale del identificador y de la ciudad. Los nombres de los representantes legales se recogen solo para taparlos en el log.
+- **¿Exige póliza?** (`extraccion/polizas.py`): se leen los párrafos que hablan de pólizas. Si la exigencia tiene una condición ("para cada orden cuyo valor supere…"), va a revisión. El correo no cambia el resultado, solo lo pone en duda si dice lo contrario.
+- **El extractor junta todo** (`extraccion/extractor.py`). En un otrosí solo llena lo que el documento cambia: el de Minera Los Andes trae el valor y la nueva fecha de fin, y deja el objeto "sin tocar". Si un contrato no tiene número, recibe uno como `AUTO-2026-001`.
+- **La herramienta `contratos_extraer`** guarda el resultado en `out/extracciones/<mensaje>.json`, porque de ahí lo leerán validar, confirmar y registrar, no del modelo. Lo escribe de forma segura (`dominio/archivos.py`): si algo falla a mitad, el archivo anterior queda intacto. Al modelo le devuelve los campos y cuáles van a revisión, sin el texto del contrato ni los nombres de los representantes.
+- **Resultado con los ejemplos:** `msg-001` a `msg-004` salen completos y sin revisión. `msg-005` se rechaza porque es una cotización. `msg-006` (el contrato marco) deja 4 campos en revisión: valor, fecha de inicio, fecha de fin y póliza. 255 pruebas.
 
 ### Paso 7 · Validación y clasificación
 **Objetivo:** decidir si cada contrato es nuevo, una actualización, un duplicado o se rechaza, sin ensuciar el maestro.
@@ -314,6 +323,7 @@ Resultado con los 6 mensajes de ejemplo: cinco traen contrato u otrosí (`msg-00
 | `empresa` | Periferia IT Group, NIT 900123456 | saber cuál de las dos partes es el cliente |
 | `paises` | CO, EC, PE, PA, HN | identificador, dígitos, moneda local y ciudades de cada país |
 | `monedas` | COP, USD, PEN, PAB, HNL | las palabras con que un contrato nombra cada moneda |
+| `tipos_poliza` | cumplimiento, calidad, salarios, responsabilidad civil | las palabras de cada tipo de póliza (agregado en el Paso 6) |
 | `sufijos_societarios` | S.A.S., S.A., S. de R.L.… | se quitan del nombre para formar la carpeta del cliente |
 
 Para cambiar una regla: se edita el archivo y se corre `uv run python scripts/validar_datos.py`, que dice si quedó bien escrito.
@@ -327,7 +337,35 @@ Para cambiar una regla: se edita el archivo y se corre `uv run python scripts/va
 - **¿En qué moneda está el valor?** Por las palabras: "SOLES" o "PEN" → PEN; "pesos" o "M/CTE" → COP. Si el texto dice "euros", ninguna coincide y será un error claro.
 - **¿Cuál parte es el cliente?** La que **no** tiene el NIT de la empresa (900123456).
 
-El resto de esta sección se escribe en el Paso 6.
+*Paso 6 (la extracción):* el modelo **no** extrae ningún dato. La extracción es código con patrones de texto, así que el mismo contrato da siempre el mismo resultado.
+
+**Cómo se encuentra cada campo y cuánta confianza recibe** (la tabla completa está en `extraccion/confianza.py`):
+
+| Campo | Dónde se busca | Confianza normal | Cuándo baja |
+|---|---|---|---|
+| número | "No. CT-2026-015" en el encabezado | 1.0 | sin número: `AUTO-<año>-<secuencia>` (también 1.0, marcado "generado") |
+| cliente y NIT | "Entre … identificada con NIT …": la parte que no es Periferia | 0.95 | solo en las firmas: 0.7 |
+| país | identificador + ciudad del domicilio | 1.0 si coinciden | solo uno: 0.85 · se contradicen: 0.5 |
+| objeto | cláusula OBJETO, hasta 200 caracteres | 0.9 | |
+| valor y moneda | cifra entre paréntesis en la cláusula VALOR | 0.95 | sin valor fijo: 0.6 · moneda solo en otra parte del texto: 0.85 · código y palabra no coinciden: 0.5 |
+| inicio y fin | "desde … hasta …" en la cláusula PLAZO | 0.95 | calculada con "N meses": 0.85 · fechas que no cuadran con los meses: 0.6 · apoyada en una firma sin día: 0.5 |
+| póliza | párrafos que hablan de "póliza" | 0.9 | no menciona pólizas: `false`, 0.85 · condicional: 0.7 · el correo dice lo contrario: 0.5 |
+
+- **Umbral:** lo que queda por debajo de 0.8 (`umbral_revision`) va a revisión. Un dato que no está en el texto queda vacío, con confianza 0.
+- **Un error del texto se explica, no se adivina:** una fecha imposible, una cifra mal escrita o una moneda desconocida detienen la extracción de ESE mensaje con un mensaje claro. Los demás mensajes siguen.
+- **Otrosí:** se guarda el número del contrato que modifica y el del otrosí. Un campo que el otrosí no trata queda "sin tocar" (no es lo mismo que "no encontrado").
+- **Al modelo solo le llegan los campos ya extraídos**, sin el texto del contrato ni los nombres de los representantes. Esos nombres se agregan a la lista que se tapa en el log.
+
+Ejemplo, el contrato marco de `msg-006`:
+
+| Campo | Valor | Confianza | Por qué |
+|---|---|---|---|
+| valor | 0 | 0.6 | "no tiene un valor determinado" |
+| moneda | COP | 0.85 | la cláusula VALOR no la dice; es la única del documento |
+| fecha de firma | 2026-08-01 | 0.5 | "en el mes de agosto de 2026": se tomó el día 1 |
+| inicio | 2026-08-01 | 0.5 | "a partir de la fecha de su firma", y la firma no tiene día |
+| fin | 2027-07-31 | 0.5 | inicio + 12 meses − 1 día, con un inicio dudoso |
+| requiere póliza | sí | 0.7 | solo para órdenes de más de COP 100 millones |
 
 ## B5 · Calidad y pruebas
 **Se alimenta de:** Pasos 10 y 18.
@@ -398,7 +436,7 @@ _por completar_
 | Historia | Pasos | Estado | Qué falta para producción |
 |---|---|---|---|
 | HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados | Que la analista diga "el de Distribuidora Caribe" y el agente lo encuentre en la lista: es comportamiento del agente (Pasos 12 y 13). |
-| HU-2 Extraer los datos | 5, 6 | ⬜ | |
+| HU-2 Extraer los datos | 5, 6 | ✅ Paso 6: `contratos_extraer` extrae los campos con confianza y método, maneja otrosíes y contratos marco, y guarda en `out/extracciones/` | Contratos en PDF (F4). Probar con contratos reales para ampliar los patrones (ciudades, formas de escribir fechas y cláusulas). |
 | HU-3 Validar y clasificar | 7 | ⬜ | |
 | HU-4 Confirmar los campos dudosos | 8, 14 | ⬜ | |
 | HU-5 Registrar y archivar | 8 | ⬜ | |
@@ -428,6 +466,13 @@ _por completar_
 | D20 | Dos países con la misma sigla (RUC) no pueden tener rangos de dígitos que se crucen: es un error del archivo. | Permitirlo y decidir el país solo por el domicilio. | Si se cruzaran, un mismo número podría ser de dos países. | 5 |
 | D21 | Las reglas se leen una sola vez por contexto (por conversación o ejecución de la demo). | Leer el archivo en cada herramienta. | Es más rápido, y todas las herramientas de un mismo lote usan exactamente las mismas reglas. | 5 |
 | D22 | La empresa propia (nombre y NIT) va en `reglas.yaml`. | Escribirla en el código de la extracción. | Si cambia el NIT o se usa para otra empresa del grupo, se cambia el archivo, no el código. | 5 |
+| D23 | La confianza sale de una tabla fija por método, y el modelo de datos rechaza un número que no coincida con la tabla. | Calcularla en cada lugar con fórmulas. | Cada confianza tiene una explicación ("solo_identificador") y nadie puede poner un 0.99 a mano. | 6 |
+| D24 | En un número con punto y coma, el último separador es el decimal; con uno solo seguido de grupos de 3 dígitos, es de miles. | Fijar un formato por país. | Los contratos de un mismo país no siempre siguen la costumbre local; la forma del número sí es confiable. | 6 |
+| D25 | Con un número entre paréntesis manda el número: "quince (16)" se lee 16. | Leer las palabras ("quince"). | El número es más difícil de escribir mal y es lo que se compara al firmar. | 6 |
+| D26 | Un error del texto (fecha imposible, cifra mal escrita, moneda desconocida) detiene la extracción de ese mensaje con un mensaje claro. | Dejar el campo vacío y seguir. | Un campo vacío parecería "no está en el contrato", cuando en realidad está mal escrito y alguien debe mirarlo. | 6 |
+| D27 | El correo nunca cambia un valor del contrato; si lo contradice, el campo baja a 0.5 y va a revisión. | Tomar como cierto lo que dice el correo. | El documento firmado es la fuente; el correo es contenido externo (principio 6). | 6 |
+| D28 | Los nombres de los representantes salen de la extracción por aparte y no se guardan en `out/extracciones/`. | Guardarlos con el contrato. | No los necesita ningún paso siguiente y así no pueden llegar al modelo (principio 5). | 6 |
+| D29 | `out/extracciones/` y luego el maestro se escriben en un archivo temporal que reemplaza al original de un solo golpe. | Escribir directo sobre el archivo. | Si el programa se cae a mitad, el archivo anterior queda intacto. | 6 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -440,6 +485,11 @@ _por completar_
 - *(Paso 4)* Si un correo trae más de un documento contractual, se toma el primero y se avisa que conviene un documento por correo (supuesto 18.2 del plan).
 - *(Paso 5)* Largo de los identificadores, sin puntos ni dígito de verificación: NIT de Colombia de 9 a 10 dígitos, RUC de Ecuador 13, RUC de Perú 11, RTN de Honduras 14 y RUC de Panamá de 6 a 10 (en Panamá el RUC tiene formatos variados; el rango se ajusta con contratos reales).
 - *(Paso 5)* Las ciudades de domicilio de cada país son una lista inicial (capital y ciudades grandes); se amplían en `reglas.yaml` cuando aparezcan otras.
+- *(Paso 6, pregunta 18.3)* `msg-006` se firmó "en el mes de agosto de 2026", sin día: se toma el **1 de agosto** con confianza 0.5. El inicio y el fin, que dependen de esa fecha, también van a revisión.
+- *(Paso 6, pregunta 18.3)* La póliza de `msg-006` solo se exige para órdenes de más de COP 100 millones: queda `requiere_poliza = sí`, con confianza 0.7 y la nota "condicional", y la analista decide.
+- *(Paso 6, pregunta 18.3)* Cuando un otrosí amplía el plazo de un contrato con póliza (`msg-003`), la póliza debe ampliarse: `estado_poliza` quedará **pendiente** al registrar (RN9, Paso 8).
+- *(Paso 6)* Un plazo de N meses termina el día anterior al mismo día N meses después (15-ago → 14-ago). Si ese día no existe (31-ene + 1 mes), termina el último día del mes.
+- *(Paso 6)* El año de un `AUTO-<año>-<secuencia>` es el del inicio del contrato; si no hay inicio, el de la firma; si tampoco, el de hoy.
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -457,6 +507,7 @@ _por completar_
 | 3 | Claude Code | `Resultado`, decorador, registro, contexto con rutas seguras, log enmascarado y pruebas. | Que un fallo al resumir el log marcara la herramienta como fallida: diría "falló" aunque ya hubiera escrito el maestro. Se separó. |
 | 4 | Claude Code | Detección del tipo de documento, `contratos_leer_buzon`, formato de `procesados.json` y pruebas. | Una primera versión de `procesados.py` tenía una línea sin sentido y un import dentro de una función; se reescribió antes de probar. |
 | 5 | Claude Code | `config/reglas.yaml`, carga y validación, preguntas con las reglas (país, moneda, carpeta del cliente) y pruebas. | Dejar los mensajes de error en `lectura.py`: habría creado una dependencia circular con `reglas.py`; se movieron a `validacion.py`. |
+| 6 | Claude Code | Fechas, cifras, partes, pólizas, extractor, `contratos_extraer`, escritura segura y pruebas *golden* de los 6 mensajes. | Un cálculo del fin del plazo que daba el 27 de febrero para un inicio el 31 de enero; se corrigió con una prueba. Un patrón del número del contrato con dos grupos casi iguales; se simplificó. |
 
 ---
 

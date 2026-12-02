@@ -80,6 +80,15 @@ monedas:
   PAB: [PAB, balboas]
   HNL: [HNL, lempiras]
 
+# --- Tipos de póliza -----------------------------------------------------------------
+# Palabras con las que la cláusula de garantías nombra cada tipo de póliza. Solo se buscan
+# en los párrafos que hablan de "póliza", para no confundir "calidad del servicio".
+tipos_poliza:
+  cumplimiento: [cumplimiento]
+  calidad: [calidad]
+  salarios_prestaciones: [salarios, prestaciones sociales]
+  responsabilidad_civil: [responsabilidad civil]
+
 # --- Sufijos societarios -------------------------------------------------------------
 # Se quitan del nombre del cliente para formar su carpeta en el repositorio:
 # "Industrias Delta S.A.S." → Contratos/<año>/industrias-delta/

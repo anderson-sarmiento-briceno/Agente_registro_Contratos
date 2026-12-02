@@ -18,7 +18,7 @@ from typing import Annotated, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from registro_contratos.dominio.modelos import FechaIso, Moneda, Pais
+from registro_contratos.dominio.modelos import FechaIso, Moneda, Pais, TipoPoliza
 from registro_contratos.dominio.texto import normalizar
 from registro_contratos.dominio.validacion import describir_error_validacion
 
@@ -78,6 +78,7 @@ class Reglas(BaseModel):
     empresa: Empresa
     paises: dict[Pais, ReglaPais]
     monedas: dict[Moneda, Palabras]
+    tipos_poliza: dict[TipoPoliza, Palabras]
     sufijos_societarios: list[Annotated[str, Field(min_length=1)]]
 
     @model_validator(mode="after")
@@ -172,6 +173,15 @@ def monedas_en_texto(reglas: Reglas, texto: str) -> set[Moneda]:
     }
 
 
+def tipos_poliza_en_texto(reglas: Reglas, texto: str) -> list[TipoPoliza]:
+    """Los tipos de póliza que nombra el texto, en el orden de reglas.yaml."""
+    return [
+        tipo
+        for tipo, palabras in reglas.tipos_poliza.items()
+        if any(_contiene_palabra(texto, palabra) for palabra in palabras)
+    ]
+
+
 def _contiene_palabra(texto: str, palabra: str) -> bool:
     """¿Aparece la palabra completa? "SOLES" sí está en "MIL SOLES (PEN…)", pero "LIMA"
     no está en "LIMAR". No importan mayúsculas ni tildes. Se usa (?<!\\w) y (?!\\w) en vez
@@ -184,7 +194,18 @@ def slug_cliente(reglas: Reglas, nombre: str) -> str:
     """La carpeta del cliente: minúsculas, sin tildes, palabras unidas con '-' y sin el
     sufijo societario. "Industrias Delta S.A.S." e "INDUSTRIAS DELTA SAS" dan lo mismo:
     "industrias-delta" (D7 del plan: el mismo cliente escrito de dos formas)."""
+    return "-".join(_quitar_sufijos(reglas, _palabras_sin_puntos(nombre))).lower()
+
+
+def tiene_sufijo_societario(reglas: Reglas, nombre: str) -> bool:
+    """¿El nombre termina en un sufijo societario? "Distribuidora Caribe S.A.S." → sí;
+    "Ernesto Villalba Cano" → no. Sirve para distinguir una empresa de una persona."""
     palabras = _palabras_sin_puntos(nombre)
+    return _quitar_sufijos(reglas, palabras) != palabras
+
+
+def _quitar_sufijos(reglas: Reglas, palabras: list[str]) -> list[str]:
+    """Quita los sufijos societarios del final. Nunca deja el nombre vacío."""
     # Primero los sufijos más largos: así "S.A.S." se quita entero y no queda una "S" suelta.
     sufijos = sorted(
         (_palabras_sin_puntos(s) for s in reglas.sufijos_societarios), key=len, reverse=True
@@ -197,7 +218,7 @@ def slug_cliente(reglas: Reglas, nombre: str) -> str:
                 palabras = palabras[: -len(sufijo)]
                 quitado = True
                 break
-    return "-".join(palabras).lower()
+    return palabras
 
 
 def _palabras_sin_puntos(texto: str) -> list[str]:
