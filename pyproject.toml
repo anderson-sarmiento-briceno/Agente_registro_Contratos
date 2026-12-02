@@ -6,11 +6,12 @@ name = "registro-contratos"
 version = "0.1.0"
 description = "Agente conversacional que registra los contratos vigentes a partir del buzón de contratos."
 requires-python = ">=3.12"
-# Dependencias que usa el programa al ejecutarse. Por ahora solo las del Paso 1;
-# las demás (FastAPI, anthropic, rapidfuzz, Jinja2…) se agregan en el paso que las necesita.
+# Dependencias que usa el programa al ejecutarse. Cada una se agrega en el paso que la
+# necesita (FastAPI, anthropic, rapidfuzz, Jinja2… vendrán después).
 dependencies = [
-    "pydantic>=2.9",          # modelos de datos y validación
-    "pydantic-settings>=2.6", # configuración desde variables de entorno y .env
+    "pydantic>=2.9",          # modelos de datos y validación (Paso 1)
+    "pydantic-settings>=2.6", # configuración desde variables de entorno y .env (Paso 1)
+    "structlog>=24.4",        # logs estructurados en JSON (Paso 3)
 ]
 
 [dependency-groups]

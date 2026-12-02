@@ -17,7 +17,7 @@
 |---|---|---|---|
 | 1 | Preparación del entorno | F0 | ✅ |
 | 2 | Modelos de datos y validación de insumos | F0 | ✅ |
-| 3 | Base de herramientas y observabilidad | F0 | ⬜ |
+| 3 | Base de herramientas y observabilidad | F0 | ✅ |
 | 4 | Lectura del buzón | F1 | ⬜ |
 | 5 | Reglas de negocio configurables | F1 | ⬜ |
 | 6 | Extracción con confianza | F1 | ⬜ |
@@ -69,8 +69,13 @@
 ### Paso 3 · Base de herramientas y observabilidad
 **Objetivo:** crear el contrato común de las herramientas (`Resultado`, decorador `@herramienta` y registro), los logs estructurados y la protección de datos personales.
 **Hecho cuando:** una herramienta de ejemplo valida sus argumentos, nunca lanza excepciones, escribe en `out/log.jsonl` (`{ts, herramienta, mensaje_id, ok, resumen}`) y no deja nombres de personas en el log.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+- `herramientas/base.py`: `Resultado` (ok + data, o ok=False + error), `Argumentos` (rechaza argumentos inventados), el decorador del `Registro` y `REGISTRO`, el registro único.
+- El decorador valida los argumentos antes de ejecutar, genera el JSON Schema desde Pydantic y convierte toda excepción en `Resultado(ok=False)`. Un error inesperado llega a la persona como un mensaje genérico.
+- `herramientas/contexto.py`: fecha `hoy` inyectada, sesión y `ruta_datos()`/`ruta_out()`, que rechazan rutas con `..`, absolutas o con unidad (`C:`).
+- `observabilidad.py` (structlog): una línea por llamada en `out/log.jsonl`, con nombres y correos enmascarados. Si el log falla, la herramienta sigue.
+- La herramienta de ejemplo vive solo en las pruebas. 99 pruebas en verde.
 
 ## Fase F1 · Núcleo determinista
 
@@ -245,6 +250,20 @@ datos/ (solo lectura) ──▶ dominio/lectura.py ──▶ Lectura{datos, prob
 
 Cada lectura devuelve lo que se leyó bien y la lista de problemas (error o sugerencia). Las herramientas de los pasos siguientes usarán estas mismas funciones.
 
+*Paso 3:* la capa de herramientas, entre el agente y el dominio:
+
+```
+agente / demo / MCP ──▶ REGISTRO.ejecutar(nombre, argumentos JSON, ctx)
+                            │ 1. valida los argumentos (Pydantic)
+                            │ 2. llama a la herramienta ──▶ dominio/
+                            │ 3. excepción → Resultado(ok=False, error)
+                            │ 4. una línea en out/log.jsonl (enmascarada)
+                            ▼
+                        Resultado{ok, data JSON | error}
+```
+
+`Contexto` lleva la raíz, la fecha `hoy`, la sesión y la carpeta `out/`; todas las rutas pasan por `ruta_datos()` o `ruta_out()`.
+
 ## B3 · Núcleo determinista: buzón, clasificación, registro y alertas
 **Se alimenta de:** Pasos 4, 5, 7, 8 y 9.
 **Objetivo:** explicar cómo se lee el buzón, cómo se aplican RN1–RN11, cómo se escribe el maestro sin corromperlo y cómo se arman las alertas.
@@ -273,7 +292,13 @@ _por completar_
 ## B8 · Seguridad y guardarraíles
 **Se alimenta de:** Pasos 3, 15 y 19.
 **Objetivo:** cómo se protege la clave, los datos personales, la demo abierta y el contenido externo.
-_por completar_
+
+*Paso 3:*
+- **Rutas:** toda ruta pasa por `Contexto.ruta_datos()` o `ruta_out()`, que calculan la ruta real y rechazan las que se salen (`..`, rutas absolutas, `C:`). Un adjunto solo puede ser un nombre de archivo (Paso 2).
+- **Argumentos:** se validan antes de ejecutar; un argumento inventado por el modelo es un error, no se ignora.
+- **Log sin datos personales:** cada texto pasa por `enmascarar()` antes de escribirse: los nombres de `ctx.nombres_sensibles` quedan como `[persona]` y los correos como `l***@dominio`. De un error inesperado solo se guarda el tipo (`RuntimeError`), porque su mensaje podría traer datos del contrato.
+- **Errores:** a la persona nunca le llega una traza técnica.
+- **Clave:** `SecretStr` la oculta al imprimirla (Paso 1).
 
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
@@ -324,8 +349,8 @@ _por completar_
 | HU-5 Registrar y archivar | 8 | ⬜ | |
 | HU-6 Alertar | 9 | ⬜ | |
 | HU-7 Consultar el maestro | 9 | ⬜ | |
-| HU-8 Manejo de errores | 3, 11, 13 | ⬜ | |
-| HU-9 Trazabilidad | 3, 8 | ⬜ | |
+| HU-8 Manejo de errores | 3, 11, 13 | 🟨 Paso 3: ninguna herramienta lanza excepciones y los errores son claros | Errores del proveedor de LLM (11) y del ciclo (13). |
+| HU-9 Trazabilidad | 3, 8 | 🟨 Paso 3: `out/log.jsonl` sin datos personales | `historial.jsonl` y quién confirmó cada campo (8). |
 
 ## B15 · Decisiones y trade-offs
 **Se alimenta de:** todos los pasos.
@@ -338,6 +363,9 @@ _por completar_
 | D10 | Los modelos son estrictos y no "arreglan" formatos (`420.000.000` en el maestro es error). | Aceptar formatos de más y convertirlos. | El maestro tiene un solo formato; convertir los formatos de los contratos es trabajo de la extracción (Paso 6). | 2 |
 | D11 | La lectura junta los problemas en una lista en vez de lanzar excepciones. | Fallar en el primer error. | Un dato malo no tumba el lote y el dueño del dato ve todos los problemas de una vez. | 2 |
 | D12 | Valor como `Decimal`, NIT como texto. | `float` e `int`. | `float` redondea decimales; `int` borra el cero inicial de un RTN. | 2 |
+| D13 | El decorador recibe el modelo de argumentos explícito (`argumentos=ExtraerArgs`). | Deducirlo de la anotación de la función, como en el ejemplo de la sección 9.1 del plan. | Se lee sin "magia" y mypy verifica que el modelo y la función coinciden. | 3 |
+| D14 | La herramienta de ejemplo vive solo en las pruebas, en un registro propio. | Una herramienta `ping` en el registro real. | El modelo nunca debe ver una herramienta que no sirve al negocio. | 3 |
+| D15 | De un error inesperado, el log guarda solo el tipo. | Guardar el mensaje o la traza. | El mensaje podría traer datos del contrato o nombres de personas. | 3 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -360,6 +388,7 @@ _por completar_
 |---|---|---|---|
 | 1 | Claude Code | Configuración del repositorio, `config.py`, `regenerar_html.py`, pruebas y CI. | Revisar el formato con `ruff format` en el CI: reescribiría archivos de forma automática y aquí el código se edita a mano. Queda solo `ruff check`. |
 | 2 | Claude Code | Modelos, lectura, `validar_datos.py` y pruebas con datos rotos a propósito. | Validar el formato del slug del cliente en la ruta: su regla (sufijos societarios) llega en el Paso 5. Avisar en `validar_datos.py` los remitentes no registrados: es un caso del negocio, no un dato roto. |
+| 3 | Claude Code | `Resultado`, decorador, registro, contexto con rutas seguras, log enmascarado y pruebas. | Que un fallo al resumir el log marcara la herramienta como fallida: diría "falló" aunque ya hubiera escrito el maestro. Se separó. |
 
 ---
 
