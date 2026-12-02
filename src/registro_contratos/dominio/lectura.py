@@ -345,6 +345,21 @@ def leer_correo(raiz: Path, mensaje_id: str) -> Lectura[Correo]:
     return lectura
 
 
+def leer_adjunto(raiz: Path, mensaje_id: str, nombre: str) -> Lectura[str]:
+    """Lee el texto de un adjunto. `datos` trae el texto si se pudo leer y no está vacío.
+    El nombre ya viene validado por el modelo Correo (es un nombre de archivo, no una ruta)."""
+    ruta = raiz / CARPETA_DATOS / CARPETA_BUZON / mensaje_id / nombre
+    lectura: Lectura[str] = Lectura()
+    texto = _leer_texto(ruta, raiz, lectura.problemas)
+    if texto is None:
+        return lectura
+    if not texto.strip():
+        lectura.problemas.append(Problema("error", _relativa(ruta, raiz), "el adjunto está vacío"))
+        return lectura
+    lectura.datos.append(texto)
+    return lectura
+
+
 def leer_buzon(raiz: Path) -> Lectura[Correo]:
     """Lee todos los mensajes de datos/buzon/, en orden. Un mensaje malo se reporta y no
     impide leer los demás."""

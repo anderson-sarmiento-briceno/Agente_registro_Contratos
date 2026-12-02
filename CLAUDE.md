@@ -9,7 +9,7 @@ Léelo completo antes de trabajar en este proyecto.
 - Trabajamos **un paso a la vez**, en el orden de `SOLUCION.md` (Parte A). No adelantes pasos sin avisar.
 - Al terminar un paso:
   1. marca su estado en el tablero y en el paso (⬜ → ✅),
-  2. llena su **Avance** con lo que se hizo, en 3 a 6 líneas, sencillas,
+  2. llena su **Avance** en **lenguaje simple**: una línea "*En pocas palabras:*" con lo que se logró y luego viñetas que digan qué hace cada pieza y **para qué**, con un ejemplo concreto. Los nombres de archivo y de código van entre paréntesis, como referencia, no como explicación. Lo mismo para lo que se agregue en la Parte B,
   3. actualiza las secciones de la Parte B que dicen "Se alimenta de" ese paso,
   4. actualiza la sección "Estado actual" de este archivo,
   5. regenera los HTML (ver "Documentos HTML" abajo).
@@ -28,7 +28,8 @@ Léelo completo antes de trabajar en este proyecto.
 - ✅ **Paso 1 · Preparación del entorno**: repositorio git propio en esta carpeta (rama `main`), `pyproject.toml` con uv (pydantic, pydantic-settings; dev: ruff, mypy, pytest), `config.py` con `RAIZ_PROYECTO` y la configuración, `.env.example`, `.gitignore`, CI (`.github/workflows/ci.yml`) y `scripts/regenerar_html.py`. 10 pruebas en verde.
 - ✅ **Paso 2 · Modelos de datos y validación de insumos**: `dominio/modelos.py` (`Correo`, `Comercial`, `FilaMaestro`, estrictos, con `a_csv()`), `dominio/lectura.py` (devuelve `Lectura{datos, problemas}`, nunca se cae) y `scripts/validar_datos.py` en el CI: 0 errores y 0 sugerencias con los datos de ejemplo. `.gitattributes` fija LF. 73 pruebas en verde.
 - ✅ **Paso 3 · Base de herramientas y observabilidad**: `herramientas/base.py` (`Resultado`, `exito`/`fallo`, `Argumentos`, `Registro.herramienta(nombre=, descripcion=, argumentos=, requiere_confirmacion=, resumir=)`, `REGISTRO`), `herramientas/contexto.py` (`Contexto` con `hoy`, `ruta_datos()`/`ruta_out()` seguras, `nombres_sensibles`), `herramientas/errores.py` (`ErrorHerramienta`) y `observabilidad.py` (structlog → `out/log.jsonl`, enmascarado). 99 pruebas en verde.
-- ⬜ **Siguiente: Paso 4 · Lectura del buzón** (`contratos_leer_buzon`: pendientes, `tiene_contrato` por contenido, comercial resuelto, sin el cuerpo del correo).
+- ✅ **Paso 4 · Lectura del buzón**: `dominio/documentos.py` (contrato / otrosí / otro, por contenido), `dominio/buzon.py` (`listar_pendientes`), `dominio/procesados.py` (formato de `out/procesados.json`), `dominio/texto.py` (`normalizar`) y la herramienta `contratos_leer_buzon` en `herramientas/contratos.py`. 136 pruebas en verde.
+- ⬜ **Siguiente: Paso 5 · Reglas de negocio configurables** (`config/reglas.yaml` + `dominio/reglas.py`: umbrales, países e identificadores, monedas, días de alerta, fecha de corte, sufijos societarios).
 - Las dependencias se agregan en el paso que las usa (D9 en B15).
 - Nota: el plan dice "ver también 17.3" en la fila de `msg-006` (sección 10); debería decir 18.3. Sin corregir: pendiente de tu visto bueno.
 - Preguntas abiertas para decidir en el camino (sección 18.3 del plan): `fecha_inicio` de `msg-006` sin día, póliza condicional de `msg-006`, póliza tras un otrosí que amplía el plazo (RN9).

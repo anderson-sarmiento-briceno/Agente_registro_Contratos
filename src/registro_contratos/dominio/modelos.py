@@ -31,6 +31,8 @@ Moneda = Literal["COP", "USD", "PEN", "PAB", "HNL"]
 TipoPoliza = Literal["cumplimiento", "calidad", "salarios_prestaciones", "responsabilidad_civil"]
 EstadoPoliza = Literal["vigente", "pendiente", "vencida", "no_aplica"]
 Fuente = Literal["buzon", "manual", "migracion"]
+# Qué se decidió con un mensaje (RN1 a RN4).
+Clasificacion = Literal["nuevo", "actualizacion", "duplicado", "rechazado"]
 
 # Patrones sencillos. El del correo no pretende validar todo el estándar de e-mail:
 # solo que tenga la forma algo@dominio.algo, sin espacios.

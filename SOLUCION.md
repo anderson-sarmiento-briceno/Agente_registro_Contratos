@@ -18,7 +18,7 @@
 | 1 | Preparación del entorno | F0 | ✅ |
 | 2 | Modelos de datos y validación de insumos | F0 | ✅ |
 | 3 | Base de herramientas y observabilidad | F0 | ✅ |
-| 4 | Lectura del buzón | F1 | ⬜ |
+| 4 | Lectura del buzón | F1 | ✅ |
 | 5 | Reglas de negocio configurables | F1 | ⬜ |
 | 6 | Extracción con confianza | F1 | ⬜ |
 | 7 | Validación y clasificación | F1 | ⬜ |
@@ -60,30 +60,40 @@
 **Hecho cuando:** `validar_datos.py` revisa el buzón (cada `correo.json` y que sus adjuntos existan), el maestro CSV (encabezados exactos, tipos, `id_contrato` sin repetir) y `comerciales.json`, y reporta en lenguaje claro los **errores** (dato roto: el CI falla) separados de las **sugerencias** para el dueño del dato (dato mejorable: el CI no falla). Con los datos de ejemplo: 0 errores.
 **Estado:** ✅
 **Avance:**
-- `dominio/modelos.py`: `Correo`, `Comercial` y `FilaMaestro`, estrictos (fechas `AAAA-MM-DD`, valor sin separadores, `true`/`false` exactos, NIT como texto) y con reglas entre campos (póliza ↔ tipo ↔ estado, fin ≥ inicio). `a_csv()` reescribe la fila idéntica.
-- `dominio/lectura.py`: lee buzón, maestro y comerciales sin caerse nunca; junta los problemas como error o sugerencia y sigue con el resto.
-- Un adjunto solo puede ser un nombre de archivo, nunca una ruta: un correo no puede apuntar fuera de su carpeta.
-- `scripts/validar_datos.py` en el CI. Con los datos de ejemplo: 0 errores y 0 sugerencias. 73 pruebas, las de datos rotos sobre una copia temporal.
-- `.gitattributes` fija el fin de línea LF, para que los textos sean idénticos en cualquier equipo.
+*En pocas palabras:* el programa ya sabe cómo debe verse cada dato (un correo, un comercial, una fila del maestro) y revisa los archivos de `datos/` antes de usarlos, sin cambiarlos nunca.
+- **Moldes de datos** (`dominio/modelos.py`): describen cada dato y qué es válido. Por ejemplo, en el maestro una fecha va como `2026-08-12` y un valor como `265000000`, sin puntos. Si un dato no cumple, se rechaza: el programa no lo "arregla" por su cuenta.
+- **Lector de insumos** (`dominio/lectura.py`): lee el buzón, el maestro y los comerciales. Si encuentra un problema, lo anota y sigue con lo demás: un correo dañado no impide leer los otros cinco.
+- **Dos niveles de problema:** *error* = el dato está roto (por ejemplo, un contrato repetido); *sugerencia* = funciona, pero conviene completarlo (por ejemplo, un comercial que no está en la lista).
+- **Revisión automática** (`scripts/validar_datos.py`): muestra el reporte en español y corre en cada push. Con los datos de ejemplo da 0 errores y 0 sugerencias.
+- **Seguridad:** un adjunto solo puede ser un nombre de archivo, así un correo no puede apuntar a archivos fuera de su carpeta.
+- 73 pruebas; las de datos dañados trabajan sobre una copia, nunca sobre `datos/`. Además, `.gitattributes` hace que los textos sean idénticos en cualquier computador.
 
 ### Paso 3 · Base de herramientas y observabilidad
 **Objetivo:** crear el contrato común de las herramientas (`Resultado`, decorador `@herramienta` y registro), los logs estructurados y la protección de datos personales.
 **Hecho cuando:** una herramienta de ejemplo valida sus argumentos, nunca lanza excepciones, escribe en `out/log.jsonl` (`{ts, herramienta, mensaje_id, ok, resumen}`) y no deja nombres de personas en el log.
 **Estado:** ✅
 **Avance:**
-- `herramientas/base.py`: `Resultado` (ok + data, o ok=False + error), `Argumentos` (rechaza argumentos inventados), el decorador del `Registro` y `REGISTRO`, el registro único.
-- El decorador valida los argumentos antes de ejecutar, genera el JSON Schema desde Pydantic y convierte toda excepción en `Resultado(ok=False)`. Un error inesperado llega a la persona como un mensaje genérico.
-- `herramientas/contexto.py`: fecha `hoy` inyectada, sesión y `ruta_datos()`/`ruta_out()`, que rechazan rutas con `..`, absolutas o con unidad (`C:`).
-- `observabilidad.py` (structlog): una línea por llamada en `out/log.jsonl`, con nombres y correos enmascarados. Si el log falla, la herramienta sigue.
-- La herramienta de ejemplo vive solo en las pruebas. 99 pruebas en verde.
+*En pocas palabras:* se construyó la "ventanilla" por la que pasan todas las herramientas del agente. Cada herramienta solo se ocupa del negocio; la revisión, los errores y el registro de llamadas se hacen siempre igual, en un solo lugar.
+- **Una sola forma de responder** (`Resultado`): toda herramienta contesta "listo, aquí están los datos" o "no se pudo, por este motivo". Nunca "revienta".
+- **Revisión de lo que pide el modelo:** antes de ejecutar, se revisan los datos que envía el modelo. Si pide una ruta peligrosa (`../../datos`) o inventa un dato (`borrar: true`), la herramienta ni se ejecuta y el modelo recibe el motivo.
+- **Errores controlados:** si una herramienta falla por un error del programa, a la persona le llega un mensaje claro, sin detalles técnicos ni datos del contrato.
+- **Lista de herramientas** (`Registro`, en `herramientas/base.py`): el agente pide una herramienta por su nombre y la lista sabe cuál ejecutar. La misma lista la usarán la demo y el módulo reutilizable.
+- **Carpetas protegidas** (`Contexto`): ninguna herramienta puede leer fuera de `datos/` ni escribir fuera de `out/`. La fecha "hoy" se recibe desde afuera, para que las pruebas den siempre el mismo resultado.
+- **Cuaderno de llamadas** (`out/log.jsonl`): cada llamada deja una línea (qué herramienta, qué mensaje, si salió bien). Los nombres de personas se cambian por `[persona]` y los correos por `l***@dominio`. 99 pruebas.
 
 ## Fase F1 · Núcleo determinista
 
 ### Paso 4 · Lectura del buzón
 **Objetivo:** listar los mensajes pendientes y saber cuáles traen un contrato.
 **Hecho cuando:** `contratos_leer_buzon` devuelve los mensajes que no están en `out/procesados.json`, con `{id, de, asunto, fecha, adjuntos[], tiene_contrato, comercial}`; `tiene_contrato` se decide por el contenido del adjunto; `msg-005` (la cotización) sale con `tiene_contrato: false`; el remitente de `msg-006` sale como no registrado; y el cuerpo del correo no se le devuelve al modelo.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente ya tiene su primera herramienta real, `contratos_leer_buzon`. Le dice qué correos faltan por procesar, cuáles traen un contrato y quién los envió, sin mostrarle el cuerpo del correo ni el texto del contrato.
+- **¿Trae contrato? Se decide leyendo el documento, no por el nombre del archivo** (`dominio/documentos.py`). Un **contrato** empieza con "CONTRATO", nombra a las dos partes con su NIT, RUC o RTN y tiene cláusula de OBJETO. Un **otrosí** empieza con "OTROSÍ", nombra a las partes y dice que modifica un contrato. Si falta algo, se explica qué; por ejemplo, la cotización de `msg-005` "no tiene encabezado de contrato ni de otrosí; no identifica a las partes".
+- **¿Quién lo envió?** El correo del remitente se busca en la lista de comerciales. Si no está, como en `msg-006`, se avisa y el mensaje sigue en la lista con el comercial vacío (RN10).
+- **¿Qué falta?** Un mensaje que ya está en `out/procesados.json` no vuelve a aparecer (el formato de ese archivo quedó definido en `dominio/procesados.py`; se escribe en el Paso 8). Si ese archivo está dañado, la herramienta se detiene y lo dice, en vez de adivinar.
+- **Un mensaje malo no detiene a los demás:** un adjunto que falta o un correo dañado quedan como aviso y se sigue con el resto.
+- **Al modelo, solo lo mínimo:** id, remitente, asunto, fecha, adjuntos, si trae contrato y por qué, y el comercial. Una prueba verifica que no viajen el cuerpo, las cláusulas ni los nombres de los representantes. 136 pruebas.
 
 ### Paso 5 · Reglas de negocio configurables
 **Objetivo:** sacar del código los umbrales y los formatos que pueden cambiar.
@@ -239,35 +249,53 @@ _por completar_
 
 *Paso 1:* el código vive en `src/registro_contratos/` (estructura "src": las pruebas usan el paquete instalado). `config.py` define `RAIZ_PROYECTO`, desde donde se resuelven todas las rutas, y la configuración leída de variables de entorno o `.env`. El resto de las capas se agrega en los pasos siguientes.
 
-*Paso 2:* primera pieza del dominio (`dominio/`, que no importa nada de `api/` ni de `agente/`):
+*Paso 2:* la primera pieza del **dominio** (la parte que sabe de contratos). No depende ni del modelo de lenguaje ni del servidor web:
 
 ```
-datos/ (solo lectura) ──▶ dominio/lectura.py ──▶ Lectura{datos, problemas}
-                               │ valida con
-                               ▼
-                         dominio/modelos.py  (Correo · Comercial · FilaMaestro)
+datos/ (solo se lee) ──▶ lector (dominio/lectura.py) ──▶ lo que se leyó bien
+                               │ compara cada dato con         + lista de problemas
+                               ▼                                 (error o sugerencia)
+                         moldes (dominio/modelos.py):
+                         correo · comercial · fila del maestro
 ```
 
-Cada lectura devuelve lo que se leyó bien y la lista de problemas (error o sugerencia). Las herramientas de los pasos siguientes usarán estas mismas funciones.
+Las herramientas de los pasos siguientes usan este mismo lector.
 
-*Paso 3:* la capa de herramientas, entre el agente y el dominio:
+*Paso 3:* la **ventanilla de herramientas**, entre el agente y el dominio. Todo pedido pasa por ella:
 
 ```
-agente / demo / MCP ──▶ REGISTRO.ejecutar(nombre, argumentos JSON, ctx)
-                            │ 1. valida los argumentos (Pydantic)
-                            │ 2. llama a la herramienta ──▶ dominio/
-                            │ 3. excepción → Resultado(ok=False, error)
-                            │ 4. una línea en out/log.jsonl (enmascarada)
-                            ▼
-                        Resultado{ok, data JSON | error}
+agente / demo / módulo MCP
+      │  "ejecuta contratos_extraer con mensaje_id = msg-001"
+      ▼
+ventanilla (REGISTRO, en herramientas/base.py)
+      │ 1. ¿existe esa herramienta?       no → "no existe; las disponibles son…"
+      │ 2. ¿los datos pedidos son válidos? no → "no válido: …" (no se ejecuta)
+      │ 3. ejecuta la herramienta ──▶ dominio/
+      │ 4. si algo falla adentro → mensaje claro, sin detalles técnicos
+      │ 5. anota la llamada en out/log.jsonl, sin nombres de personas
+      ▼
+respuesta: "listo + datos" o "no se pudo + motivo"
 ```
 
-`Contexto` lleva la raíz, la fecha `hoy`, la sesión y la carpeta `out/`; todas las rutas pasan por `ruta_datos()` o `ruta_out()`.
+Cada herramienta recibe un `Contexto`: en qué carpetas puede trabajar, qué día es "hoy" y qué conversación la llamó.
 
 ## B3 · Núcleo determinista: buzón, clasificación, registro y alertas
 **Se alimenta de:** Pasos 4, 5, 7, 8 y 9.
 **Objetivo:** explicar cómo se lee el buzón, cómo se aplican RN1–RN11, cómo se escribe el maestro sin corromperlo y cómo se arman las alertas.
-_por completar_
+
+**Leer el buzón (Paso 4).** Por cada correo que no esté en `out/procesados.json`, el programa:
+
+1. lee cada adjunto y decide qué es por su contenido:
+
+   | Es… | si tiene | si no |
+   |---|---|---|
+   | contrato | encabezado "CONTRATO…" + las dos partes con NIT/RUC/RTN + cláusula OBJETO | "otro", con lo que le faltó |
+   | otrosí | encabezado "OTROSÍ…" + las dos partes + "modifica … contrato" | "otro", con lo que le faltó |
+
+2. busca al remitente en la lista de comerciales; si no está, avisa y deja el comercial vacío (RN10);
+3. arma un resumen corto para el modelo, sin el cuerpo del correo ni el texto del contrato.
+
+Resultado con los 6 mensajes de ejemplo: cinco traen contrato u otrosí (`msg-003` es el otrosí), `msg-005` es una cotización y `msg-006` llega de un remitente no registrado.
 
 ## B4 · Estrategia de extracción y confianza
 **Se alimenta de:** Pasos 5 y 6.
@@ -293,12 +321,12 @@ _por completar_
 **Se alimenta de:** Pasos 3, 15 y 19.
 **Objetivo:** cómo se protege la clave, los datos personales, la demo abierta y el contenido externo.
 
-*Paso 3:*
-- **Rutas:** toda ruta pasa por `Contexto.ruta_datos()` o `ruta_out()`, que calculan la ruta real y rechazan las que se salen (`..`, rutas absolutas, `C:`). Un adjunto solo puede ser un nombre de archivo (Paso 2).
-- **Argumentos:** se validan antes de ejecutar; un argumento inventado por el modelo es un error, no se ignora.
-- **Log sin datos personales:** cada texto pasa por `enmascarar()` antes de escribirse: los nombres de `ctx.nombres_sensibles` quedan como `[persona]` y los correos como `l***@dominio`. De un error inesperado solo se guarda el tipo (`RuntimeError`), porque su mensaje podría traer datos del contrato.
-- **Errores:** a la persona nunca le llega una traza técnica.
-- **Clave:** `SecretStr` la oculta al imprimirla (Paso 1).
+*Pasos 1 a 3:*
+- **Carpetas:** ninguna herramienta puede leer fuera de `datos/` ni escribir fuera de `out/`. Antes de usar una ruta, el programa calcula a dónde apunta de verdad y la rechaza si se sale; por ejemplo, `../.env` o `C:/Windows` (`ruta_datos()` y `ruta_out()` del `Contexto`). Un adjunto de correo solo puede ser un nombre de archivo, nunca una ruta (Paso 2).
+- **Lo que pide el modelo se revisa:** si el modelo inventa un dato que la herramienta no recibe (por ejemplo, `borrar: true`), es un error, no se ignora.
+- **Log sin datos personales:** antes de escribir el log, los nombres de personas se cambian por `[persona]` y los correos por `l***@dominio` (función `enmascarar()`). Si hay un error inesperado, solo se guarda el tipo de error y no su texto, porque el texto podría traer datos del contrato.
+- **Mensajes claros:** a la persona nunca le llega un error técnico ilegible.
+- **Clave del modelo:** si se imprime la configuración, la clave sale como `**********` (Paso 1).
 
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
@@ -342,7 +370,7 @@ _por completar_
 
 | Historia | Pasos | Estado | Qué falta para producción |
 |---|---|---|---|
-| HU-1 Leer el buzón | 4 | ⬜ | |
+| HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados | Que la analista diga "el de Distribuidora Caribe" y el agente lo encuentre en la lista: es comportamiento del agente (Pasos 12 y 13). |
 | HU-2 Extraer los datos | 5, 6 | ⬜ | |
 | HU-3 Validar y clasificar | 7 | ⬜ | |
 | HU-4 Confirmar los campos dudosos | 8, 14 | ⬜ | |
@@ -366,6 +394,9 @@ _por completar_
 | D13 | El decorador recibe el modelo de argumentos explícito (`argumentos=ExtraerArgs`). | Deducirlo de la anotación de la función, como en el ejemplo de la sección 9.1 del plan. | Se lee sin "magia" y mypy verifica que el modelo y la función coinciden. | 3 |
 | D14 | La herramienta de ejemplo vive solo en las pruebas, en un registro propio. | Una herramienta `ping` en el registro real. | El modelo nunca debe ver una herramienta que no sirve al negocio. | 3 |
 | D15 | De un error inesperado, el log guarda solo el tipo. | Guardar el mensaje o la traza. | El mensaje podría traer datos del contrato o nombres de personas. | 3 |
+| D16 | "¿Trae contrato?" se decide con tres señales del texto: encabezado, las dos partes con su identificador y cláusula OBJETO (o "modifica" en un otrosí). | Decidir por el nombre del archivo, o pedírselo al modelo. | El nombre del archivo engaña (una cotización puede llamarse `contrato.txt`), y el modelo no es reproducible. Con las tres señales, cada rechazo dice qué faltó. | 4 |
+| D17 | `out/procesados.json` es un objeto `{mensaje_id: {clasificacion, fecha, id_contrato}}`. | Una lista de mensajes. | Con un objeto, un mensaje no puede aparecer dos veces. | 4 |
+| D18 | Si `procesados.json` está dañado, `contratos_leer_buzon` se detiene con un error claro. | Tratarlo como vacío y seguir. | Tratarlo como vacío volvería a procesar mensajes ya registrados. | 4 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -374,6 +405,8 @@ _por completar_
 - *(Paso 2)* Un remitente que no está en `comerciales.json` **no** es un problema del dato: es un caso del negocio (RN10) y se reporta al procesar el mensaje (Paso 4), no en `validar_datos.py`.
 - *(Paso 2)* Los tipos de póliza permitidos son los cuatro de la sección 1 del plan: `cumplimiento`, `calidad`, `salarios_prestaciones` y `responsabilidad_civil`.
 - *(Paso 2)* Un correo con un adjunto faltante se lee igual (con el error): más adelante se rechaza con su motivo (RN4).
+- *(Paso 4)* El encabezado se busca en las primeras 5 líneas con texto, porque un documento real puede empezar con un membrete.
+- *(Paso 4)* Si un correo trae más de un documento contractual, se toma el primero y se avisa que conviene un documento por correo (supuesto 18.2 del plan).
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -389,6 +422,7 @@ _por completar_
 | 1 | Claude Code | Configuración del repositorio, `config.py`, `regenerar_html.py`, pruebas y CI. | Revisar el formato con `ruff format` en el CI: reescribiría archivos de forma automática y aquí el código se edita a mano. Queda solo `ruff check`. |
 | 2 | Claude Code | Modelos, lectura, `validar_datos.py` y pruebas con datos rotos a propósito. | Validar el formato del slug del cliente en la ruta: su regla (sufijos societarios) llega en el Paso 5. Avisar en `validar_datos.py` los remitentes no registrados: es un caso del negocio, no un dato roto. |
 | 3 | Claude Code | `Resultado`, decorador, registro, contexto con rutas seguras, log enmascarado y pruebas. | Que un fallo al resumir el log marcara la herramienta como fallida: diría "falló" aunque ya hubiera escrito el maestro. Se separó. |
+| 4 | Claude Code | Detección del tipo de documento, `contratos_leer_buzon`, formato de `procesados.json` y pruebas. | Una primera versión de `procesados.py` tenía una línea sin sentido y un import dentro de una función; se reescribió antes de probar. |
 
 ---
 
