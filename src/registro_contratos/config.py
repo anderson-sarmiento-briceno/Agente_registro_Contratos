@@ -1,0 +1,57 @@
+"""Configuración del programa, leída de variables de entorno y del archivo .env.
+
+Por qué pydantic-settings: valida los tipos al arrancar y da un error claro si
+algo está mal escrito, en vez de fallar más tarde en medio de un proceso.
+"""
+
+from pathlib import Path
+
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Raíz del proyecto: este archivo está en src/registro_contratos/config.py,
+# así que subimos dos carpetas desde src/registro_contratos. Todas las rutas
+# del programa (datos/, out/) se resuelven desde aquí, no desde la carpeta
+# donde se ejecute el comando.
+RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
+
+MODELO_POR_DEFECTO = "claude-haiku-5-5"  # el económico, como dice el plan
+
+
+class Configuracion(BaseSettings):
+    """Valores configurables. Cada campo se llena con la variable de entorno del mismo
+    nombre en mayúsculas (por ejemplo, `llm_modelo` ← `LLM_MODELO`)."""
+
+    model_config = SettingsConfigDict(
+        env_file=RAIZ_PROYECTO / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",  # otras variables del .env no rompen el arranque
+    )
+
+    # SecretStr esconde el valor al imprimirlo o al ir a un log: se ve "**********".
+    # Es opcional porque el núcleo funciona sin modelo (principio 9).
+    anthropic_api_key: SecretStr | None = None
+    llm_modelo: str = MODELO_POR_DEFECTO
+    # El esfuerzo del modelo se define y valida en el Paso 11. Vacío = el del proveedor.
+    llm_esfuerzo: str | None = None
+
+    @field_validator("anthropic_api_key", "llm_esfuerzo", mode="before")
+    @classmethod
+    def _vacio_es_ausente(cls, valor: object) -> object:
+        """Una variable escrita como `LLM_ESFUERZO=` (vacía) cuenta como no definida."""
+        if isinstance(valor, str) and not valor.strip():
+            return None
+        return valor
+
+    @field_validator("llm_modelo", mode="before")
+    @classmethod
+    def _modelo_vacio_es_por_defecto(cls, valor: object) -> object:
+        """`LLM_MODELO=` vacío usa el modelo por defecto en vez de quedar en blanco."""
+        if isinstance(valor, str) and not valor.strip():
+            return MODELO_POR_DEFECTO
+        return valor
+
+    @property
+    def tiene_clave(self) -> bool:
+        """True si hay clave del modelo. Sirve para avisar con claridad cuando falta."""
+        return self.anthropic_api_key is not None

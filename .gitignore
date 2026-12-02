@@ -1,0 +1,13 @@
+# Secretos: la clave del modelo vive solo aquí y nunca se sube.
+.env
+
+# Todo lo que genera el programa al ejecutarse (maestro de trabajo, logs, extracciones…).
+out/
+
+# Entorno virtual y cachés de Python y de las herramientas.
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

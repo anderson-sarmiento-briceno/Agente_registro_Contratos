@@ -1,0 +1,29 @@
+# Integración continua: en cada push y pull request revisa estilo, tipos y pruebas.
+# Si cualquiera falla, el CI queda en rojo. Más adelante se suman validar_datos.py,
+# demo.py y el build de Docker (Pasos 2, 10 y 20).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  calidad:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Instalar dependencias (exactas, desde uv.lock)
+        run: uv sync --locked
+
+      - name: Estilo (ruff)
+        run: uv run ruff check .
+
+      - name: Tipos (mypy estricto)
+        run: uv run mypy
+
+      - name: Pruebas (pytest)
+        run: uv run pytest
