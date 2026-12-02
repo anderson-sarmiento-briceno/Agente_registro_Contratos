@@ -28,5 +28,5 @@ jobs:
       - name: Pruebas (pytest)
         run: uv run pytest
 
-      - name: Validar datos/ (los errores hacen fallar el CI; las sugerencias no)
+      - name: Validar datos/ y config/reglas.yaml (los errores hacen fallar el CI; las sugerencias no)
         run: uv run python scripts/validar_datos.py

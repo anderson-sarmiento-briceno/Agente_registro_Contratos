@@ -29,7 +29,9 @@ Léelo completo antes de trabajar en este proyecto.
 - ✅ **Paso 2 · Modelos de datos y validación de insumos**: `dominio/modelos.py` (`Correo`, `Comercial`, `FilaMaestro`, estrictos, con `a_csv()`), `dominio/lectura.py` (devuelve `Lectura{datos, problemas}`, nunca se cae) y `scripts/validar_datos.py` en el CI: 0 errores y 0 sugerencias con los datos de ejemplo. `.gitattributes` fija LF. 73 pruebas en verde.
 - ✅ **Paso 3 · Base de herramientas y observabilidad**: `herramientas/base.py` (`Resultado`, `exito`/`fallo`, `Argumentos`, `Registro.herramienta(nombre=, descripcion=, argumentos=, requiere_confirmacion=, resumir=)`, `REGISTRO`), `herramientas/contexto.py` (`Contexto` con `hoy`, `ruta_datos()`/`ruta_out()` seguras, `nombres_sensibles`), `herramientas/errores.py` (`ErrorHerramienta`) y `observabilidad.py` (structlog → `out/log.jsonl`, enmascarado). 99 pruebas en verde.
 - ✅ **Paso 4 · Lectura del buzón**: `dominio/documentos.py` (contrato / otrosí / otro, por contenido), `dominio/buzon.py` (`listar_pendientes`), `dominio/procesados.py` (formato de `out/procesados.json`), `dominio/texto.py` (`normalizar`) y la herramienta `contratos_leer_buzon` en `herramientas/contratos.py`. 136 pruebas en verde.
-- ⬜ **Siguiente: Paso 5 · Reglas de negocio configurables** (`config/reglas.yaml` + `dominio/reglas.py`: umbrales, países e identificadores, monedas, días de alerta, fecha de corte, sufijos societarios).
+- ✅ **Paso 5 · Reglas de negocio configurables**: `config/reglas.yaml` (umbrales, alertas, fecha de corte, empresa propia, países, monedas, sufijos) y `dominio/reglas.py` (`cargar_reglas`, `identificar_pais`, `paises_por_domicilio`, `monedas_en_texto`, `slug_cliente`). `Contexto.reglas()` las carga una vez. Los mensajes de error en español pasaron a `dominio/validacion.py`. 182 pruebas en verde.
+- ⬜ **Siguiente: Paso 6 · Extracción con confianza** (`contratos_extraer`: campos con confianza y método, fechas en palabras, plazos en meses, valores con punto o coma, por demanda, otrosíes; guarda en `out/extracciones/`).
+- Recordatorio para el Paso 20: el contenedor debe copiar `config/` además del código.
 - Las dependencias se agregan en el paso que las usa (D9 en B15).
 - Nota: el plan dice "ver también 17.3" en la fila de `msg-006` (sección 10); debería decir 18.3. Sin corregir: pendiente de tu visto bueno.
 - Preguntas abiertas para decidir en el camino (sección 18.3 del plan): `fecha_inicio` de `msg-006` sin día, póliza condicional de `msg-006`, póliza tras un otrosí que amplía el plazo (RN9).
@@ -116,7 +118,7 @@ Resultado esperado: `msg-001` y `msg-002` nuevos, `msg-003` actualización (otro
 ```powershell
 uv sync                                    # instalar dependencias
 uv run pytest                              # pruebas
-uv run python scripts/validar_datos.py     # valida datos/ (errores y sugerencias)
+uv run python scripts/validar_datos.py     # valida datos/ y config/reglas.yaml (errores y sugerencias)
 uv run ruff check . ; uv run mypy src
 uv run python scripts/demo.py              # los 6 mensajes sin LLM
 uv run python scripts/probar_modelo.py     # UNA llamada real al modelo (necesita la clave; gasta muy poco)

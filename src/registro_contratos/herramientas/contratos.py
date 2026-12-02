@@ -45,4 +45,4 @@ def leer_buzon(args: SinArgumentos, ctx: Contexto) -> Resultado[BuzonPendiente]:
             "saber qué mensajes faltan; revíselo antes de seguir."
         )
     ids_procesados = {mensaje_id for mensaje_id, _ in procesados.datos}
-    return exito(listar_pendientes(ctx.raiz, ids_procesados))
+    return exito(listar_pendientes(ctx.raiz, ids_procesados, ctx.reglas()))

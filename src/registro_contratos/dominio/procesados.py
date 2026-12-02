@@ -19,8 +19,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from registro_contratos.dominio.lectura import Lectura, Problema, describir_error_validacion
+from registro_contratos.dominio.lectura import Lectura, Problema
 from registro_contratos.dominio.modelos import Clasificacion, FechaIso
+from registro_contratos.dominio.validacion import describir_error_validacion
 
 ARCHIVO_PROCESADOS = "procesados.json"
 NOMBRE_PARA_MOSTRAR = f"out/{ARCHIVO_PROCESADOS}"

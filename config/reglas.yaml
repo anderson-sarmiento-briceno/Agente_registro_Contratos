@@ -1,0 +1,96 @@
+# Reglas del negocio que pueden cambiar sin tocar el código.
+#
+# Cómo editar este archivo:
+# - Cambie el valor que está después de los dos puntos. Respete la sangría (espacios).
+# - Después de editar, corra:  uv run python scripts/validar_datos.py
+#   Si algo quedó mal escrito, el reporte dice qué y dónde.
+# - Las palabras se comparan sin importar mayúsculas ni tildes ("Dólares" = "dolares").
+
+version: 1
+
+# --- Umbrales ------------------------------------------------------------------------
+# Un campo extraído con confianza MENOR a este valor va a revisión de la analista (RN5).
+umbral_revision: 0.8
+# Dos contratos del mismo cliente con objetos así de parecidos (0 a 1) se consideran el
+# mismo contrato: una actualización, no un contrato nuevo (RN2).
+similitud_objeto: 0.9
+
+# --- Alertas -------------------------------------------------------------------------
+# Un contrato que vence dentro de estos días aparece en el reporte de alertas (HU-6).
+dias_alerta_vencimiento: 60
+# Fecha desde la que el maestro quedó congelado. El reporte muestra los contratos
+# registrados desde esta fecha (el periodo que se está cubriendo).
+fecha_corte: 2026-05-30
+
+# --- La empresa ----------------------------------------------------------------------
+# En cada contrato hay dos partes: la empresa y el cliente. La extracción usa estos datos
+# para saber cuál de las dos es el cliente.
+empresa:
+  nombre: Periferia IT Group S.A.S.
+  nit: "900123456"   # sin puntos ni dígito de verificación; entre comillas para que sea texto
+
+# --- Países --------------------------------------------------------------------------
+# Para cada país: la sigla de su identificador tributario, cuántos dígitos tiene (sin
+# puntos ni dígito de verificación), su moneda y palabras de domicilio (país y ciudades).
+# Si dos países usan la misma sigla (RUC), sus rangos de dígitos no pueden cruzarse.
+paises:
+  CO:
+    nombre: Colombia
+    identificador: NIT
+    digitos_min: 9
+    digitos_max: 10
+    moneda_local: COP
+    domicilios: [Colombia, Bogotá, Medellín, Cali, Barranquilla, Cartagena, Bucaramanga]
+  EC:
+    nombre: Ecuador
+    identificador: RUC
+    digitos_min: 13
+    digitos_max: 13
+    moneda_local: USD
+    domicilios: [Ecuador, Quito, Guayaquil, Cuenca]
+  PE:
+    nombre: Perú
+    identificador: RUC
+    digitos_min: 11
+    digitos_max: 11
+    moneda_local: PEN
+    domicilios: [Perú, Lima, Arequipa, Trujillo]
+  PA:
+    nombre: Panamá
+    identificador: RUC
+    digitos_min: 6
+    digitos_max: 10
+    moneda_local: PAB
+    domicilios: [Panamá, Colón, David]
+  HN:
+    nombre: Honduras
+    identificador: RTN
+    digitos_min: 14
+    digitos_max: 14
+    moneda_local: HNL
+    domicilios: [Honduras, Tegucigalpa, San Pedro Sula]
+
+# --- Monedas -------------------------------------------------------------------------
+# Palabras con las que un contrato nombra cada moneda. Si el texto usa otra moneda
+# (por ejemplo, euros), la extracción da un error claro.
+monedas:
+  COP: [COP, pesos, M/CTE]
+  USD: [USD, dólares, US$]
+  PEN: [PEN, soles, S/]
+  PAB: [PAB, balboas]
+  HNL: [HNL, lempiras]
+
+# --- Sufijos societarios -------------------------------------------------------------
+# Se quitan del nombre del cliente para formar su carpeta en el repositorio:
+# "Industrias Delta S.A.S." → Contratos/<año>/industrias-delta/
+# Se comparan sin puntos ni espacios de más: "S.A.S." también reconoce "SAS".
+sufijos_societarios:
+  - S.A.S.
+  - S.A.C.
+  - S.A.
+  - S. de R.L.
+  - Ltda.
+  - S.C.A.
+  - S.C.S.
+  - E.S.P.
+  - Inc.

@@ -30,7 +30,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from registro_contratos.dominio.lectura import describir_error_validacion
+from registro_contratos.dominio.validacion import describir_error_validacion
 from registro_contratos.herramientas.contexto import Contexto
 from registro_contratos.herramientas.errores import ErrorHerramienta
 from registro_contratos.observabilidad import registrar_llamada

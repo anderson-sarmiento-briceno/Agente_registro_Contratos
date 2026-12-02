@@ -19,7 +19,7 @@
 | 2 | Modelos de datos y validación de insumos | F0 | ✅ |
 | 3 | Base de herramientas y observabilidad | F0 | ✅ |
 | 4 | Lectura del buzón | F1 | ✅ |
-| 5 | Reglas de negocio configurables | F1 | ⬜ |
+| 5 | Reglas de negocio configurables | F1 | ✅ |
 | 6 | Extracción con confianza | F1 | ⬜ |
 | 7 | Validación y clasificación | F1 | ⬜ |
 | 8 | Confirmación de campos, registro y archivo | F1 | ⬜ |
@@ -98,8 +98,14 @@
 ### Paso 5 · Reglas de negocio configurables
 **Objetivo:** sacar del código los umbrales y los formatos que pueden cambiar.
 **Hecho cuando:** `config/reglas.yaml` tiene el umbral de revisión (0.8), la similitud del objeto (0.9), los días de alerta (60), la fecha de corte (2026-05-30), el formato del identificador por país (NIT, RUC, RTN), las monedas y sus palabras ("pesos", "dólares", "soles"…), y los sufijos societarios para el slug. `dominio/reglas.py` lo carga, lo valida y da errores claros si está mal escrito. Cada regla tiene al menos una prueba.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* las reglas que pueden cambiar ya no están escondidas en el código. Están en un archivo de texto, `config/reglas.yaml`, que cualquiera puede leer y editar. Si alguien lo escribe mal, el programa dice qué y dónde.
+- **Qué hay en el archivo:** los umbrales (0.8 para mandar a revisión, 0.9 de parecido del objeto), los 60 días de alerta, la fecha de corte 2026-05-30, la empresa propia (Periferia y su NIT), los países con su identificador (Colombia = NIT de 9 a 10 dígitos, Perú = RUC de 11, Ecuador = RUC de 13…) y sus ciudades, las palabras de cada moneda ("pesos", "dólares", "soles"…) y los sufijos societarios ("S.A.S.", "S. de R.L."…).
+- **Preguntas que ya sabe responder** (`dominio/reglas.py`): ¿de qué país es "RUC 20512345678"? → Perú. ¿Qué moneda dice "QUINIENTOS VEINTE MIL SOLES"? → PEN. ¿Cuál es la carpeta de "Industrias Delta S.A.S."? → `industrias-delta`. La extracción del Paso 6 las usará.
+- **Si el archivo está mal escrito**, el error es claro; por ejemplo, *"umbral_revision: «1.5» debe ser menor o igual a 1"*. `validar_datos.py` también revisa este archivo, así que el CI lo detecta.
+- **Lo que cambió en lo ya hecho:** la detección del Paso 4 toma las siglas NIT, RUC y RTN del archivo (agregar "RUT" para Chile no exige tocar el código), y `validar_datos.py` ahora comprueba que la carpeta de cada cliente en el maestro coincida con su nombre.
+- **Seguridad:** el archivo se lee de forma segura (`yaml.safe_load`): aunque alguien escriba código dentro, no se ejecuta. 182 pruebas.
 
 ### Paso 6 · Extracción con confianza
 **Objetivo:** convertir el texto del contrato en datos estructurados, con la confianza y el método de cada campo, sin inventar nada.
@@ -297,10 +303,31 @@ Cada herramienta recibe un `Contexto`: en qué carpetas puede trabajar, qué dí
 
 Resultado con los 6 mensajes de ejemplo: cinco traen contrato u otrosí (`msg-003` es el otrosí), `msg-005` es una cotización y `msg-006` llega de un remitente no registrado.
 
+**Reglas configurables (Paso 5).** Lo que puede cambiar vive en `config/reglas.yaml`, no en el código:
+
+| Regla | Valor hoy | Para qué |
+|---|---|---|
+| `umbral_revision` | 0.8 | un campo con menos confianza va a revisión (RN5) |
+| `similitud_objeto` | 0.9 | dos objetos así de parecidos son el mismo contrato (RN2) |
+| `dias_alerta_vencimiento` | 60 | qué tan pronto avisar un vencimiento (HU-6) |
+| `fecha_corte` | 2026-05-30 | desde cuándo se cubre el periodo sin registrar |
+| `empresa` | Periferia IT Group, NIT 900123456 | saber cuál de las dos partes es el cliente |
+| `paises` | CO, EC, PE, PA, HN | identificador, dígitos, moneda local y ciudades de cada país |
+| `monedas` | COP, USD, PEN, PAB, HNL | las palabras con que un contrato nombra cada moneda |
+| `sufijos_societarios` | S.A.S., S.A., S. de R.L.… | se quitan del nombre para formar la carpeta del cliente |
+
+Para cambiar una regla: se edita el archivo y se corre `uv run python scripts/validar_datos.py`, que dice si quedó bien escrito.
+
 ## B4 · Estrategia de extracción y confianza
 **Se alimenta de:** Pasos 5 y 6.
 **Objetivo:** cómo se encuentran las partes, el valor, el plazo y la póliza; cómo se calcula la confianza; dónde entra el modelo y dónde no.
-_por completar_
+
+*Paso 5 (la base que usará la extracción):* con las reglas, el programa ya puede responder:
+- **¿De qué país es el cliente?** Por la sigla y el largo del identificador: "RUC" con 11 dígitos es Perú; con 13, Ecuador. También por las ciudades del domicilio: "Quito" → Ecuador. Si las dos señales coinciden, la confianza será alta.
+- **¿En qué moneda está el valor?** Por las palabras: "SOLES" o "PEN" → PEN; "pesos" o "M/CTE" → COP. Si el texto dice "euros", ninguna coincide y será un error claro.
+- **¿Cuál parte es el cliente?** La que **no** tiene el NIT de la empresa (900123456).
+
+El resto de esta sección se escribe en el Paso 6.
 
 ## B5 · Calidad y pruebas
 **Se alimenta de:** Pasos 10 y 18.
@@ -349,7 +376,7 @@ uv sync                                  # instala Python y dependencias exactas
 uv run ruff check . ; uv run mypy        # estilo y tipos
 uv run pytest                            # pruebas
 uv run python scripts/regenerar_html.py  # tras editar un .md de documentación
-uv run python scripts/validar_datos.py   # (Paso 2) revisa datos/: errores y sugerencias
+uv run python scripts/validar_datos.py   # revisa datos/ y config/reglas.yaml: errores y sugerencias
 ```
 
 Variables (copiar `.env.example` como `.env`): `ANTHROPIC_API_KEY` (opcional; sin ella el núcleo funciona), `LLM_MODELO` (por defecto `claude-haiku-5-5`) y `LLM_ESFUERZO` (se define en el Paso 11).
@@ -397,6 +424,10 @@ _por completar_
 | D16 | "¿Trae contrato?" se decide con tres señales del texto: encabezado, las dos partes con su identificador y cláusula OBJETO (o "modifica" en un otrosí). | Decidir por el nombre del archivo, o pedírselo al modelo. | El nombre del archivo engaña (una cotización puede llamarse `contrato.txt`), y el modelo no es reproducible. Con las tres señales, cada rechazo dice qué faltó. | 4 |
 | D17 | `out/procesados.json` es un objeto `{mensaje_id: {clasificacion, fecha, id_contrato}}`. | Una lista de mensajes. | Con un objeto, un mensaje no puede aparecer dos veces. | 4 |
 | D18 | Si `procesados.json` está dañado, `contratos_leer_buzon` se detiene con un error claro. | Tratarlo como vacío y seguir. | Tratarlo como vacío volvería a procesar mensajes ya registrados. | 4 |
+| D19 | Los 5 países y las 5 monedas siguen fijos en el esquema del maestro; `reglas.yaml` configura sus detalles. | Que `reglas.yaml` pueda agregar países o monedas nuevos. | El maestro necesita un conjunto cerrado y conocido. Agregar un país es raro y conviene revisarlo con pruebas, así que exige tocar el código (`Pais` y `Moneda` en `modelos.py`). | 5 |
+| D20 | Dos países con la misma sigla (RUC) no pueden tener rangos de dígitos que se crucen: es un error del archivo. | Permitirlo y decidir el país solo por el domicilio. | Si se cruzaran, un mismo número podría ser de dos países. | 5 |
+| D21 | Las reglas se leen una sola vez por contexto (por conversación o ejecución de la demo). | Leer el archivo en cada herramienta. | Es más rápido, y todas las herramientas de un mismo lote usan exactamente las mismas reglas. | 5 |
+| D22 | La empresa propia (nombre y NIT) va en `reglas.yaml`. | Escribirla en el código de la extracción. | Si cambia el NIT o se usa para otra empresa del grupo, se cambia el archivo, no el código. | 5 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -407,6 +438,8 @@ _por completar_
 - *(Paso 2)* Un correo con un adjunto faltante se lee igual (con el error): más adelante se rechaza con su motivo (RN4).
 - *(Paso 4)* El encabezado se busca en las primeras 5 líneas con texto, porque un documento real puede empezar con un membrete.
 - *(Paso 4)* Si un correo trae más de un documento contractual, se toma el primero y se avisa que conviene un documento por correo (supuesto 18.2 del plan).
+- *(Paso 5)* Largo de los identificadores, sin puntos ni dígito de verificación: NIT de Colombia de 9 a 10 dígitos, RUC de Ecuador 13, RUC de Perú 11, RTN de Honduras 14 y RUC de Panamá de 6 a 10 (en Panamá el RUC tiene formatos variados; el rango se ajusta con contratos reales).
+- *(Paso 5)* Las ciudades de domicilio de cada país son una lista inicial (capital y ciudades grandes); se amplían en `reglas.yaml` cuando aparezcan otras.
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -423,6 +456,7 @@ _por completar_
 | 2 | Claude Code | Modelos, lectura, `validar_datos.py` y pruebas con datos rotos a propósito. | Validar el formato del slug del cliente en la ruta: su regla (sufijos societarios) llega en el Paso 5. Avisar en `validar_datos.py` los remitentes no registrados: es un caso del negocio, no un dato roto. |
 | 3 | Claude Code | `Resultado`, decorador, registro, contexto con rutas seguras, log enmascarado y pruebas. | Que un fallo al resumir el log marcara la herramienta como fallida: diría "falló" aunque ya hubiera escrito el maestro. Se separó. |
 | 4 | Claude Code | Detección del tipo de documento, `contratos_leer_buzon`, formato de `procesados.json` y pruebas. | Una primera versión de `procesados.py` tenía una línea sin sentido y un import dentro de una función; se reescribió antes de probar. |
+| 5 | Claude Code | `config/reglas.yaml`, carga y validación, preguntas con las reglas (país, moneda, carpeta del cliente) y pruebas. | Dejar los mensajes de error en `lectura.py`: habría creado una dependencia circular con `reglas.py`; se movieron a `validacion.py`. |
 
 ---
 

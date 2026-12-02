@@ -6,7 +6,7 @@ Para cada mensaje pendiente se arma un resumen CORTO. Lo que NO va en el resumen
 - el texto del contrato ni los nombres de los representantes legales (principio 5).
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -21,6 +21,7 @@ from registro_contratos.dominio.lectura import (
     leer_comerciales,
 )
 from registro_contratos.dominio.modelos import Comercial, Correo
+from registro_contratos.dominio.reglas import Reglas
 
 TipoDocumentoMensaje = Literal["contrato", "otrosi", "ninguno"]
 
@@ -53,7 +54,7 @@ class BuzonPendiente(BaseModel):
     avisos: list[str]  # problemas para contarle a la analista; ninguno detiene el lote
 
 
-def listar_pendientes(raiz: Path, procesados: Collection[str]) -> BuzonPendiente:
+def listar_pendientes(raiz: Path, procesados: Collection[str], reglas: Reglas) -> BuzonPendiente:
     """Revisa todos los mensajes del buzón que no estén en `procesados`.
 
     Un mensaje con problemas no detiene a los demás: el problema va a `avisos` y se
@@ -69,14 +70,19 @@ def listar_pendientes(raiz: Path, procesados: Collection[str]) -> BuzonPendiente
         if correo.id in procesados:
             ya_procesados.append(correo.id)
             continue
-        mensaje, avisos_del_mensaje = revisar_mensaje(raiz, correo, por_email)
+        mensaje, avisos_del_mensaje = revisar_mensaje(
+            raiz, correo, por_email, reglas.siglas_identificador
+        )
         mensajes.append(mensaje)
         avisos.extend(avisos_del_mensaje)
     return BuzonPendiente(mensajes=mensajes, ya_procesados=ya_procesados, avisos=avisos)
 
 
 def revisar_mensaje(
-    raiz: Path, correo: Correo, comerciales_por_email: Mapping[str, Comercial]
+    raiz: Path,
+    correo: Correo,
+    comerciales_por_email: Mapping[str, Comercial],
+    siglas: Sequence[str],
 ) -> tuple[MensajeBuzon, list[str]]:
     """Arma el resumen de un mensaje: qué documento trae y quién lo envió."""
     avisos: list[str] = []
@@ -89,7 +95,7 @@ def revisar_mensaje(
         if not lectura.datos:
             motivos_no_contrato.append(f"el adjunto {nombre} no se pudo leer o está vacío")
             continue
-        deteccion = detectar_documento(lectura.datos[0])
+        deteccion = detectar_documento(lectura.datos[0], siglas)
         if deteccion.tipo == "otro":
             motivos_no_contrato.append(f"{nombre}: {deteccion.motivo}")
         else:

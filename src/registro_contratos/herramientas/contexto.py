@@ -12,7 +12,8 @@ from pathlib import Path
 
 from registro_contratos.config import RAIZ_PROYECTO
 from registro_contratos.dominio.lectura import CARPETA_DATOS
-from registro_contratos.herramientas.errores import RutaNoPermitida
+from registro_contratos.dominio.reglas import Reglas, ReglasInvalidas, cargar_reglas, ruta_reglas
+from registro_contratos.herramientas.errores import ErrorHerramienta, RutaNoPermitida
 
 CARPETA_SALIDA = "out"
 ARCHIVO_LOG = "log.jsonl"
@@ -29,6 +30,19 @@ class Contexto:
     # Nombres de personas que nunca deben quedar en el log (por ejemplo, los
     # representantes legales que encuentre la extracción). Se van agregando.
     nombres_sensibles: set[str] = field(default_factory=set)
+    # Las reglas de config/reglas.yaml, cargadas la primera vez que se piden (ver reglas()).
+    _reglas: Reglas | None = field(default=None, init=False, repr=False)
+
+    def reglas(self) -> Reglas:
+        """Las reglas del negocio. Se leen una sola vez por contexto. Si el archivo está mal
+        escrito, la herramienta que las pidió falla con un mensaje claro (no con un error
+        técnico), y ese mensaje dice qué corregir en config/reglas.yaml."""
+        if self._reglas is None:
+            try:
+                self._reglas = cargar_reglas(ruta_reglas(self.raiz))
+            except ReglasInvalidas as error:
+                raise ErrorHerramienta(str(error)) from error
+        return self._reglas
 
     @property
     def carpeta_datos(self) -> Path:

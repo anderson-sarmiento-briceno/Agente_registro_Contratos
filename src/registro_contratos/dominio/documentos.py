@@ -6,13 +6,16 @@ contrato puede llegar como "documento.txt". Lo que cuenta es lo que dice el text
 Las tres señales que se buscan:
 1. ENCABEZADO: una de las primeras líneas empieza con "CONTRATO" o con "OTROSÍ".
 2. PARTES: después de "Entre" aparecen al menos dos identificadores tributarios
-   (NIT, RUC o RTN con su número): el cliente y la empresa.
+   (NIT, RUC o RTN con su número): el cliente y la empresa. Las siglas válidas vienen
+   de config/reglas.yaml (sección paises), no están escritas en el código.
 3. CONTENIDO: un contrato tiene cláusula de OBJETO; un otrosí dice que MODIFICA un contrato.
 
 Si falta alguna, el documento es "otro" y se explica qué le faltó (RN4).
 """
 
+import functools
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -27,9 +30,6 @@ LINEAS_DE_ENCABEZADO = 5
 # Todos los patrones trabajan sobre el texto normalizado: MAYÚSCULAS y sin tildes.
 PATRON_ENCABEZADO = re.compile(r"^(CONTRATO|OTROSI)\b")
 PATRON_ENTRE = re.compile(r"\bENTRE\b")
-# Un identificador con su número: "NIT 890.900.111-4", "RUC 1790012345001", "NIT No. 800…".
-# Entre la sigla y el número se permiten hasta 15 caracteres que no sean dígitos ("No. ").
-PATRON_IDENTIFICADOR = re.compile(r"\b(?:NIT|RUC|RTN)\b\D{0,15}\d[\d.\-]{5,}")
 # La cláusula de objeto: "PRIMERA. OBJETO." o "OBJETO DEL CONTRATO:".
 PATRON_OBJETO = re.compile(r"\bOBJETO\b(?:\s+DEL\s+CONTRATO)?\s*[.:\-]")
 # Un otrosí dice que modifica (modificar, modifica, modificación…) un contrato.
@@ -50,11 +50,12 @@ class Deteccion:
     motivo: str
 
 
-def detectar_documento(texto: str) -> Deteccion:
-    """Clasifica un texto como contrato, otrosí u otro documento, y explica por qué."""
+def detectar_documento(texto: str, siglas: Sequence[str]) -> Deteccion:
+    """Clasifica un texto como contrato, otrosí u otro documento, y explica por qué.
+    `siglas` son los identificadores tributarios válidos (de reglas.yaml): NIT, RUC, RTN."""
     normalizado = normalizar(texto)
     encabezado = _tipo_de_encabezado(normalizado)
-    tiene_partes = _identifica_a_las_partes(normalizado)
+    tiene_partes = _identifica_a_las_partes(normalizado, patron_identificador(tuple(siglas)))
 
     if encabezado == "contrato":
         tiene_objeto = PATRON_OBJETO.search(normalizado) is not None
@@ -92,12 +93,21 @@ def _tipo_de_encabezado(normalizado: str) -> Literal["contrato", "otrosi"] | Non
     return None
 
 
-def _identifica_a_las_partes(normalizado: str) -> bool:
+@functools.cache
+def patron_identificador(siglas: tuple[str, ...]) -> re.Pattern[str]:
+    """Un identificador con su número: "NIT 890.900.111-4", "RUC 1790012345001", "NIT No. 800…".
+    Entre la sigla y el número se permiten hasta 15 caracteres que no sean dígitos ("No. ").
+    Se arma una vez por cada lista de siglas y se guarda (functools.cache)."""
+    alternativas = "|".join(re.escape(normalizar(sigla)) for sigla in siglas)
+    return re.compile(rf"\b(?:{alternativas})\b\D{{0,15}}\d[\d.\-]{{5,}}")
+
+
+def _identifica_a_las_partes(normalizado: str, identificador: re.Pattern[str]) -> bool:
     """True si después de "ENTRE" hay al menos dos identificadores (las dos partes)."""
     entre = PATRON_ENTRE.search(normalizado)
     if entre is None:
         return False
-    return len(PATRON_IDENTIFICADOR.findall(normalizado, entre.end())) >= 2
+    return len(identificador.findall(normalizado, entre.end())) >= 2
 
 
 def _faltantes(*revisiones: tuple[str, bool]) -> list[str]:

@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ValidationError
-from pydantic_core import ErrorDetails
 
 from registro_contratos.dominio.modelos import (
     COLUMNAS_MAESTRO,
@@ -27,6 +26,17 @@ from registro_contratos.dominio.modelos import (
     Correo,
     FilaMaestro,
 )
+from registro_contratos.dominio.reglas import (
+    NOMBRE_PARA_MOSTRAR as ARCHIVO_REGLAS_PARA_MOSTRAR,
+)
+from registro_contratos.dominio.reglas import (
+    Reglas,
+    ReglasInvalidas,
+    cargar_reglas,
+    ruta_reglas,
+    slug_cliente,
+)
+from registro_contratos.dominio.validacion import describir_error_validacion
 
 # Nombres fijos de los insumos, relativos a la raíz del proyecto.
 CARPETA_DATOS = "datos"
@@ -79,52 +89,6 @@ class ResumenValidacion:
     @property
     def sugerencias(self) -> list[Problema]:
         return [p for p in self.problemas if p.nivel == "sugerencia"]
-
-
-# --- Mensajes de error en español ------------------------------------------------------
-def describir_error_validacion(error: ValidationError) -> list[str]:
-    """Convierte los errores de Pydantic (en inglés y técnicos) en frases cortas en español,
-    una por campo: "valor: el valor «265.000.000» debe ser un número sin separadores…"."""
-    return [_describir_detalle(detalle) for detalle in error.errors(include_url=False)]
-
-
-def _describir_detalle(detalle: ErrorDetails) -> str:
-    campo = ".".join(str(parte) for parte in detalle["loc"])
-    tipo = detalle["type"]
-    ctx = detalle.get("ctx", {})
-    entrada = detalle["input"]
-    if tipo == "value_error":  # nuestros propios validadores: el mensaje ya está en español
-        texto = str(ctx.get("error", detalle["msg"]))
-    elif tipo == "missing":
-        texto = "falta este campo"
-    elif tipo == "extra_forbidden":
-        texto = "este campo no está en el esquema"
-    elif tipo == "literal_error":
-        permitidos = str(ctx.get("expected", "")).replace(" or ", " o ")
-        texto = f"«{entrada}» no es un valor permitido (se espera {permitidos})"
-    elif tipo == "string_too_short":
-        texto = "no puede estar vacío"
-    elif tipo == "string_too_long":
-        texto = f"tiene {len(str(entrada))} caracteres y el máximo es {ctx.get('max_length')}"
-    elif tipo == "string_pattern_mismatch":
-        texto = f"«{entrada}» no tiene el formato esperado"
-    elif tipo in ("greater_than_equal", "greater_than"):
-        texto = f"«{entrada}» debe ser mayor o igual a {ctx.get('ge', ctx.get('gt'))}"
-    elif tipo.startswith("date"):
-        texto = f"«{entrada}» no es una fecha válida"
-    elif tipo == "timezone_aware":
-        texto = f"«{entrada}» debe incluir la zona horaria (por ejemplo -05:00)"
-    elif tipo.startswith("decimal"):
-        texto = f"«{entrada}» no es un número válido"
-    elif tipo == "string_type":
-        texto = "debe ser texto"
-    elif tipo == "list_type":
-        texto = "debe ser una lista"
-    elif tipo == "model_type":
-        texto = "debe ser un objeto JSON con sus campos"
-    else:  # un caso que no traducimos todavía: se deja el mensaje original
-        texto = detalle["msg"]
-    return f"{campo}: {texto}" if campo else texto
 
 
 # --- Utilidades de lectura -------------------------------------------------------------
@@ -389,10 +353,11 @@ def leer_buzon(raiz: Path) -> Lectura[Correo]:
 
 # --- Revisión cruzada ------------------------------------------------------------------
 def revisar_cruces(
-    maestro: Sequence[FilaMaestro], comerciales: Sequence[Comercial]
+    maestro: Sequence[FilaMaestro], comerciales: Sequence[Comercial], reglas: Reglas | None
 ) -> list[Problema]:
     """Revisa el maestro contra los comerciales y contra la estructura de carpetas.
-    Todo lo de aquí son sugerencias: el dato funciona, pero conviene completarlo."""
+    Todo lo de aquí son sugerencias: el dato funciona, pero conviene completarlo.
+    Sin reglas (porque config/reglas.yaml está dañado) no se revisa la carpeta del cliente."""
     archivo = f"{CARPETA_DATOS}/{ARCHIVO_MAESTRO}"
     nombres = {c.nombre for c in comerciales}
     problemas: list[Problema] = []
@@ -414,28 +379,31 @@ def revisar_cruces(
                     f"{CARPETA_DATOS}/{ARCHIVO_COMERCIALES}",
                 )
             )
-        if not _ruta_sigue_la_estructura(fila):
+        carpeta = slug_cliente(reglas, fila.cliente) if reglas else None
+        if not _ruta_sigue_la_estructura(fila, carpeta):
+            esperada = f"Contratos/{fila.fecha_inicio.year}/{carpeta or '<cliente>'}/"
             problemas.append(
                 Problema(
                     "sugerencia",
                     archivo,
                     f"{fila.id_contrato}: la ruta «{fila.ruta_sharepoint}» no sigue la estructura "
-                    "Contratos/<año_inicio>/<cliente>/<id_contrato>.<ext>",
+                    f"{esperada}{fila.id_contrato}.<ext>",
                 )
             )
     return problemas
 
 
-def _ruta_sigue_la_estructura(fila: FilaMaestro) -> bool:
+def _ruta_sigue_la_estructura(fila: FilaMaestro, carpeta_cliente: str | None) -> bool:
     """Contratos/<año de fecha_inicio>/<carpeta del cliente>/<id_contrato>.<extensión>.
-    La carpeta del cliente (el slug) se revisará cuando exista su regla (sufijos
-    societarios en config/reglas.yaml, Paso 5)."""
+    Si se conoce la carpeta del cliente (calculada con los sufijos de reglas.yaml), también
+    se exige que coincida: "Industrias Delta S.A.S." → industrias-delta."""
     partes = fila.ruta_sharepoint.split("/")
     return (
         len(partes) == 4
         and partes[0] == "Contratos"
         and partes[1] == str(fila.fecha_inicio.year)
         and bool(partes[2])
+        and (carpeta_cliente is None or partes[2] == carpeta_cliente)
         and Path(partes[3]).stem == fila.id_contrato
         and Path(partes[3]).suffix != ""
     )
@@ -443,12 +411,17 @@ def _ruta_sigue_la_estructura(fila: FilaMaestro) -> bool:
 
 # --- Todo junto ------------------------------------------------------------------------
 def validar_insumos(raiz: Path) -> ResumenValidacion:
-    """Lee los tres insumos y hace la revisión cruzada. Es lo que usa validar_datos.py."""
+    """Lee los insumos y las reglas, y hace la revisión cruzada. Lo usa validar_datos.py."""
     buzon = leer_buzon(raiz)
     maestro = leer_maestro(raiz)
     comerciales = leer_comerciales(raiz)
     problemas = [*buzon.problemas, *maestro.problemas, *comerciales.problemas]
-    problemas.extend(revisar_cruces(maestro.datos, comerciales.datos))
+    reglas: Reglas | None = None
+    try:
+        reglas = cargar_reglas(ruta_reglas(raiz))
+    except ReglasInvalidas as error:
+        problemas.append(Problema("error", ARCHIVO_REGLAS_PARA_MOSTRAR, error.detalle))
+    problemas.extend(revisar_cruces(maestro.datos, comerciales.datos, reglas))
     return ResumenValidacion(
         correos=len(buzon.datos),
         filas_maestro=len(maestro.datos),

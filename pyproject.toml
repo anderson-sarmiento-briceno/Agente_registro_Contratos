@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.9",          # modelos de datos y validación (Paso 1)
     "pydantic-settings>=2.6", # configuración desde variables de entorno y .env (Paso 1)
+    "pyyaml>=6.0",            # leer config/reglas.yaml (Paso 5)
     "structlog>=24.4",        # logs estructurados en JSON (Paso 3)
 ]
 
@@ -20,6 +21,7 @@ dev = [
     "mypy>=1.13",   # revisión de tipos
     "pytest>=8.3",  # pruebas
     "ruff>=0.8",    # estilo y errores comunes
+    "types-pyyaml>=6.0",  # tipos de PyYAML para mypy
 ]
 
 [build-system]

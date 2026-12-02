@@ -6,8 +6,8 @@ from decimal import Decimal
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from registro_contratos.dominio.lectura import describir_error_validacion
 from registro_contratos.dominio.modelos import COLUMNAS_MAESTRO, Comercial, Correo, FilaMaestro
+from registro_contratos.dominio.validacion import describir_error_validacion
 
 # Una fila del maestro tal como viene en el CSV (todo texto). Cada prueba cambia un campo.
 FILA_VALIDA: dict[str, str] = {

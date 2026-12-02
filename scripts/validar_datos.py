@@ -1,4 +1,5 @@
-"""Valida los insumos de datos/ (buzón, maestro y comerciales) sin modificarlos.
+"""Valida los insumos de datos/ (buzón, maestro y comerciales) y las reglas de
+config/reglas.yaml, sin modificar nada.
 
 Separa dos niveles:
 - ERRORES: el dato está roto (por ejemplo, un id_contrato repetido o un adjunto que no
@@ -27,7 +28,7 @@ def _imprimir(titulo: str, problemas: list[Problema], vacio: str) -> None:
 def main(raiz: Path = RAIZ_PROYECTO) -> int:
     """Imprime el reporte. Devuelve 1 si hay errores y 0 si no (las sugerencias no fallan)."""
     resumen = validar_insumos(raiz)
-    print("Validación de datos/")
+    print("Validación de datos/ y config/reglas.yaml")
     print(
         f"  Buzón: {resumen.correos} mensajes · Maestro: {resumen.filas_maestro} contratos · "
         f"Comerciales: {resumen.comerciales}"
