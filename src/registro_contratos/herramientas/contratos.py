@@ -7,15 +7,25 @@ del negocio está en dominio/ (principio 1). Se van agregando paso a paso:
   Paso 7  contratos_validar
   Paso 8  contratos_confirmar_campo, contratos_registrar
   Paso 9  contratos_alertas, contratos_consultar_maestro
+Son las 7 herramientas del plan: con el Paso 9 el registro queda completo.
 """
 
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from registro_contratos.dominio.alertas import (
+    ARCHIVO_ALERTAS,
+    Alertas,
+    calcular_alertas,
+    generar_reporte,
+)
+from registro_contratos.dominio.archivos import escribir_texto_seguro
 from registro_contratos.dominio.buzon import (
     BuzonPendiente,
     documentos_del_mensaje,
@@ -32,6 +42,7 @@ from registro_contratos.dominio.confirmacion import (
     confirmar,
     conservar_confirmados,
 )
+from registro_contratos.dominio.consulta import FiltroMaestro, consultar
 from registro_contratos.dominio.extraccion.almacen import (
     CARPETA_EXTRACCIONES,
     ExtraccionDanada,
@@ -69,7 +80,15 @@ from registro_contratos.dominio.maestro import (
     ruta_documento_al_lado,
     ruta_documento_nuevo,
 )
-from registro_contratos.dominio.modelos import Clasificacion, Correo, EstadoPoliza, FilaMaestro
+from registro_contratos.dominio.modelos import (
+    Clasificacion,
+    Correo,
+    EstadoPoliza,
+    FechaIso,
+    FilaMaestro,
+    Moneda,
+    Pais,
+)
 from registro_contratos.dominio.procesados import (
     ARCHIVO_PROCESADOS,
     MensajeProcesado,
@@ -661,3 +680,145 @@ def _documento(ctx: Contexto, contrato: ContratoExtraido) -> bytes:
         raise ErrorHerramienta(
             f"no se pudo leer {contrato.adjunto} de {contrato.mensaje_id} para archivarlo"
         ) from error
+
+
+# --- contratos_alertas (HU-6) ------------------------------------------------------
+class AlertasArgs(Argumentos):
+    hoy: Annotated[
+        FechaIso | None,
+        Field(
+            description=(
+                "Fecha de referencia AAAA-MM-DD. Si no se da, se usa la fecha de la sesión"
+            )
+        ),
+    ] = None
+
+
+class ResultadoAlertas(BaseModel):
+    """Lo que ve el modelo: dónde quedó el reporte y las listas de cada sección."""
+
+    model_config = ConfigDict(frozen=True)
+
+    guardado_en: str  # ruta relativa a out/
+    alertas: Alertas
+
+
+def _resumir_alertas(resultado: ResultadoAlertas) -> str:
+    """Frase del log: solo cuántos contratos hay en cada sección."""
+    a = resultado.alertas
+    return (
+        f"hoy {a.hoy}; vencen: {len(a.vencen)}, pólizas: {len(a.polizas_pendientes)}, "
+        f"registrados: {len(a.registrados_desde_corte)}, vencidos: {len(a.vencidos)}, "
+        f"sin comercial: {len(a.sin_comercial)}"
+    )
+
+
+@REGISTRO.herramienta(
+    nombre="contratos_alertas",
+    descripcion=(
+        "Genera el reporte de alertas del maestro (out/alertas.md): contratos que vencen "
+        "pronto, pólizas pendientes, contratos registrados desde la fecha de corte, "
+        "contratos ya vencidos y contratos sin comercial asignado. Usa la copia de trabajo "
+        "del maestro, con lo registrado en esta sesión. Solo lee el maestro."
+    ),
+    argumentos=AlertasArgs,
+    resumir=_resumir_alertas,
+)
+def alertas(args: AlertasArgs, ctx: Contexto) -> Resultado[ResultadoAlertas]:
+    hoy = args.hoy or ctx.hoy  # RN8: la fecha se inyecta, nunca se lee del reloj
+    calculadas = calcular_alertas(_maestro_vigente(ctx), hoy, ctx.reglas())
+    ruta = ctx.ruta_out(ARCHIVO_ALERTAS)
+    escribir_texto_seguro(ruta, generar_reporte(calculadas))
+    return exito(ResultadoAlertas(guardado_en=ARCHIVO_ALERTAS, alertas=calculadas))
+
+
+# --- contratos_consultar_maestro (HU-7) --------------------------------------------
+MAXIMO_FILAS_CONSULTA = 50  # para no gastar tokens del modelo con listas enormes (Paso 9)
+
+
+class ConsultarArgs(Argumentos):
+    cliente: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            max_length=100,
+            description="Parte del nombre del cliente (sin importar tildes) o su NIT",
+        ),
+    ] = None
+    pais: Annotated[Pais | None, Field(description="Código del país")] = None
+    estado_poliza: Annotated[
+        EstadoPoliza | None, Field(description="Estado de la póliza")
+    ] = None
+    vence_antes_de: Annotated[
+        FechaIso | None,
+        Field(description="Solo contratos cuya fecha de fin es anterior a esta (AAAA-MM-DD)"),
+    ] = None
+
+
+class ContratoResumido(BaseModel):
+    """Una fila del maestro, sin la ruta del documento ni la fuente."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id_contrato: str
+    cliente: str
+    pais: Pais
+    objeto: str
+    valor: Decimal
+    moneda: Moneda
+    fecha_inicio: date
+    fecha_fin: date
+    requiere_poliza: bool
+    estado_poliza: EstadoPoliza
+    comercial: str
+
+
+class ResultadoConsulta(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    total: int  # cuántas filas cumplen el filtro
+    contratos: list[ContratoResumido]  # hasta MAXIMO_FILAS_CONSULTA
+    avisos: list[str] = Field(default_factory=list)
+
+
+def _resumir_consulta(resultado: ResultadoConsulta) -> str:
+    """Frase del log: cuántas filas, sin los filtros (podrían traer el nombre del cliente)."""
+    return f"{resultado.total} contratos, {len(resultado.contratos)} devueltos"
+
+
+@REGISTRO.herramienta(
+    nombre="contratos_consultar_maestro",
+    descripcion=(
+        "Busca contratos en el maestro (la copia de trabajo, con lo registrado en esta "
+        "sesión). Filtros opcionales y combinables: cliente (parte del nombre o el NIT), "
+        "país, estado de la póliza y vence_antes_de. Devuelve las filas resumidas, ordenadas "
+        f"por fecha de fin, hasta {MAXIMO_FILAS_CONSULTA}. Solo lee."
+    ),
+    argumentos=ConsultarArgs,
+    resumir=_resumir_consulta,
+)
+def consultar_maestro(args: ConsultarArgs, ctx: Contexto) -> Resultado[ResultadoConsulta]:
+    filtro = FiltroMaestro(
+        cliente=args.cliente,
+        pais=args.pais,
+        estado_poliza=args.estado_poliza,
+        vence_antes_de=args.vence_antes_de,
+    )
+    filas = consultar(_maestro_vigente(ctx), filtro)
+    avisos = []
+    if len(filas) > MAXIMO_FILAS_CONSULTA:
+        avisos.append(
+            f"hay {len(filas) - MAXIMO_FILAS_CONSULTA} contratos más que cumplen el filtro; "
+            "afine la búsqueda para verlos"
+        )
+    return exito(
+        ResultadoConsulta(
+            total=len(filas),
+            contratos=[
+                # Las columnas que no están en ContratoResumido (ruta, fuente…) se ignoran.
+                ContratoResumido.model_validate(fila.model_dump())
+                for fila in filas[:MAXIMO_FILAS_CONSULTA]
+            ],
+            avisos=avisos,
+        )
+    )

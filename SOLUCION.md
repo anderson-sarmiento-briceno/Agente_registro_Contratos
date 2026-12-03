@@ -23,7 +23,7 @@
 | 6 | Extracción con confianza | F1 | ✅ |
 | 7 | Validación y clasificación | F1 | ✅ |
 | 8 | Confirmación de campos, registro y archivo | F1 | ✅ |
-| 9 | Alertas y consulta del maestro | F1 | ⬜ |
+| 9 | Alertas y consulta del maestro | F1 | ✅ |
 | 10 | Demostración sin modelo y pruebas *golden* | F1 | ⬜ |
 | 11 | Adaptador del modelo de lenguaje | F2 | ⬜ |
 | 12 | System prompt y base de conocimiento | F2 | ⬜ |
@@ -172,8 +172,23 @@
 ### Paso 9 · Alertas y consulta del maestro
 **Objetivo:** anticipar los riesgos y responder preguntas sobre el maestro.
 **Hecho cuando:** `contratos_alertas` (con `hoy` como argumento) escribe `out/alertas.md` con las secciones: vencen en ≤ 60 días, pólizas requeridas que no están vigentes, registrados desde el 2026-05-30 y ya vencidos. `contratos_consultar_maestro` filtra por cliente, país, estado de póliza y vencimiento. Con `hoy = 2026-09-03`, el reporte coincide con el resultado esperado guardado en las pruebas.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente ya avisa lo que necesita atención y responde preguntas sobre el maestro. Con eso quedan listas las 7 herramientas del plan.
+- **El reporte de alertas** (`contratos_alertas`, `dominio/alertas.py`) escribe `out/alertas.md` con cinco secciones. Con los 6 mensajes procesados y `hoy = 2026-09-03`:
+  - **vencen en 60 días o menos:** CT-2026-009 (27 días) y CT-2026-004 (42 días);
+  - **pólizas pendientes:** CT-2026-004, CT-2026-011 (por el otrosí), CT-2026-015 y CM-2026-03;
+  - **registrados desde el 2026-05-30:** los 3 contratos nuevos;
+  - **ya vencidos:** CT-2025-018 y CT-2026-002, que siguen en el maestro;
+  - **sin comercial:** CM-2026-03, porque llegó de un remitente no registrado.
+- **Un contrato puede salir en varias secciones**, porque son riesgos distintos. CT-2026-004 vence pronto y además tiene la póliza pendiente.
+- **La redacción vive en una plantilla** (`plantillas/alertas.md.j2`, con Jinja2) y los cálculos en código: se puede cambiar el texto sin tocar las reglas. Los 60 días y la fecha de corte salen de `config/reglas.yaml`. La fecha `hoy` se puede dar; si no, se usa la de la sesión (RN8).
+- **La consulta** (`contratos_consultar_maestro`, `dominio/consulta.py`) busca por cliente, país, estado de la póliza y "vence antes de", y se pueden combinar.
+  - Por cliente sirve una parte del nombre, sin tildes ni puntos ("industrias delta sas"), o el NIT completo.
+  - Devuelve como máximo 50 filas y avisa si hay más.
+  - Solo lee.
+- **Las dos herramientas usan la copia de trabajo del maestro**, así que ven lo registrado en la sesión.
+- **Prueba *golden*:** el `alertas.md` completo se compara, carácter por carácter, con el guardado en `tests/golden/alertas_esperado.md`. 399 pruebas.
 
 ### Paso 10 · Demostración sin modelo y pruebas *golden*
 **Objetivo:** probar que el núcleo funciona completo sin el modelo y que siempre da lo mismo.
@@ -398,6 +413,20 @@ Para cambiar una regla: se edita el archivo y se corre `uv run python scripts/va
   3. el historial;
   4. `procesados.json`.
 
+**Alertas y consulta (Paso 9).** `contratos_alertas` escribe `out/alertas.md` a partir del maestro de trabajo:
+
+| Sección | Regla | Configurable en `reglas.yaml` |
+|---|---|---|
+| Vencen pronto | la fecha de fin está entre hoy y hoy + 60 días (ambos incluidos) | `dias_alerta_vencimiento` |
+| Pólizas pendientes | requiere póliza y el estado no es `vigente` (pendiente o vencida) | — |
+| Registrados desde el corte | `fecha_registro` igual o posterior al corte | `fecha_corte` |
+| Ya vencidos | la fecha de fin es anterior a hoy | — |
+| Sin comercial | la columna `comercial` está vacía (RN10) | — |
+
+- **Un contrato sale en todas las secciones que le aplican.**
+- **Los textos del maestro se escapan** dentro de las tablas: un "|" en el nombre de un cliente no rompe el reporte.
+- **`contratos_consultar_maestro`** filtra por cliente (parte del nombre o el NIT), país, estado de la póliza y `vence_antes_de` (sin incluir ese día). Ordena por fecha de fin y devuelve como máximo 50 filas, sin la ruta del documento ni la fuente.
+
 ## B4 · Estrategia de extracción y confianza
 **Se alimenta de:** Pasos 5 y 6.
 **Objetivo:** cómo se encuentran las partes, el valor, el plazo y la póliza; cómo se calcula la confianza; dónde entra el modelo y dónde no.
@@ -510,8 +539,8 @@ _por completar_
 | HU-3 Validar y clasificar | 7 | ✅ Paso 7: `contratos_validar` clasifica con RN1 a RN5, busca primero por número y luego por NIT, devuelve los campos en revisión con su motivo, las diferencias y los avisos (RN9, RN10) | Ajustar el umbral de similitud con contratos reales. Con el tiempo, guardar en el maestro el objeto completo de los contratos viejos, para que la similitud también los reconozca. |
 | HU-4 Confirmar los campos dudosos | 8, 14 | 🟨 Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior | El botón Aprobar en el servidor (Paso 14): hasta entonces la herramienta solo la llama el código. Quién confirmó será el usuario de la sesión, no "analista". |
 | HU-5 Registrar y archivar | 8 | ✅ Paso 8: `contratos_registrar` inserta, actualiza o solo marca; archiva el documento; deja historial y procesados; no duplica | Escribir en el SharePoint real en lugar de la copia (sección 14 del plan). |
-| HU-6 Alertar | 9 | ⬜ | |
-| HU-7 Consultar el maestro | 9 | ⬜ | |
+| HU-6 Alertar | 9 | ✅ Paso 9: `contratos_alertas` escribe `out/alertas.md` con 5 secciones (vencen, pólizas pendientes, registrados desde el corte, vencidos, sin comercial), con `hoy` inyectable y prueba *golden* | Que la gerencia confirme el umbral de 60 días (pregunta 18.3, n.º 5). Enviar el reporte por correo cada semana (C4). |
+| HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas | Que el agente traduzca una pregunta en lenguaje natural a estos filtros (Pasos 12 y 13). |
 | HU-8 Manejo de errores | 3, 11, 13 | 🟨 Paso 3: ninguna herramienta lanza excepciones y los errores son claros | Errores del proveedor de LLM (11) y del ciclo (13). |
 | HU-9 Trazabilidad | 3, 8 | ✅ Paso 3: `out/log.jsonl` sin datos personales. Paso 8: `historial.jsonl` con cada cambio y las confirmaciones guardadas en la extracción | Conservar el historial fuera del contenedor (Paso 20). |
 
@@ -558,6 +587,12 @@ _por completar_
 | D42 | Un documento que cambia un contrato que ya está se archiva **al lado**: `CT-2026-011_otrosi-1.txt`, o `<id>_<mensaje>.txt` si no es un otrosí numerado. Nunca se reemplaza un documento distinto. | Sobrescribir `<id>.<ext>`. | Se perdería el original (D6 del plan). | 8 |
 | D43 | El historial tiene una línea por **cada** mensaje registrado, también duplicados y rechazos, y agrega `fecha`, `documento`, `confirmados` y `revision_sin_resolver` a lo que pide el plan. | Una línea solo cuando cambia el maestro. | Así se puede reconstruir qué pasó con cada correo, no solo con cada fila. | 8 |
 | D44 | El momento del historial (`ts`) sale de un reloj inyectado en el contexto, igual que `hoy`. | Leer el reloj del equipo directamente. | Las pruebas y la demo lo fijan y el historial sale siempre igual. | 8 |
+| D45 | El reporte tiene una sección **"Ya vencidos"** (aprobado). | Solo las tres secciones obligatorias del plan. | Hay contratos que terminaron y siguen en el maestro sin acta; alguien debe decidir qué pasa con ellos. | 9 |
+| D46 | El reporte tiene una sección **"Sin comercial asignado"** (aprobado). | Avisarlo solo al procesar el mensaje. | El aviso del mensaje se pierde en la conversación; en el reporte lo ve el dueño del maestro (RN10). | 9 |
+| D47 | La consulta por cliente acepta **parte del nombre** (sin tildes, mayúsculas ni puntos) **o el NIT completo** (aprobado). | Exigir el nombre exacto. | La analista no escribe "S.A.S." ni las tildes al preguntar. | 9 |
+| D48 | La consulta devuelve **máximo 50 filas** y avisa cuántas faltan (aprobado). | Devolver todo. | Con un maestro grande, mandar todo al modelo gasta tokens y no ayuda a responder. | 9 |
+| D49 | Un contrato sale en **todas las secciones que le aplican** (aprobado). | Ponerlo solo en la sección más grave. | Vencer pronto y no tener póliza son riesgos distintos, con acciones distintas. | 9 |
+| D50 | La redacción del reporte está en una plantilla Jinja2; los cálculos, en código. | Armar el texto con f-strings en el código. | Se puede mejorar el texto sin tocar las reglas, y las reglas se prueban sin mirar el texto. | 9 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -581,6 +616,9 @@ _por completar_
 - *(Paso 8)* Si la analista confirma el valor 0 de un contrato por demanda, sigue siendo "por demanda". Si da otro valor, deja de serlo.
 - *(Paso 8)* El documento archivado conserva la extensión del adjunto (`.txt` en los ejemplos), aunque las filas viejas del maestro apunten a `.pdf`.
 - *(Paso 8)* Para decir "no requiere ninguna póliza", la analista corrige `tipo_poliza` con un valor vacío.
+- *(Paso 9)* Un contrato que vence hoy todavía no está vencido: sale en "vencen pronto" con 0 días.
+- *(Paso 9)* Una póliza `vencida` también es una póliza pendiente: el contrato la requiere y no está vigente.
+- *(Paso 9)* "Vence antes de" no incluye ese día: `vence_antes_de = 2026-09-30` no trae un contrato que vence el 30 de septiembre.
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -601,6 +639,7 @@ _por completar_
 | 6 | Claude Code | Fechas, cifras, partes, pólizas, extractor, `contratos_extraer`, escritura segura y pruebas *golden* de los 6 mensajes. | Un cálculo del fin del plazo que daba el 27 de febrero para un inicio el 31 de enero; se corrigió con una prueba. Un patrón del número del contrato con dos grupos casi iguales; se simplificó. |
 | 7 | Claude Code | Medición de la similitud con los datos reales (que mostró el problema de RN2), clasificación, `contratos_validar` y pruebas por regla. | Una medida de similitud (WRatio) que daba 0.86 en todos los casos, iguales o distintos: no servía para distinguir. Comparar el objeto y el nombre para decir "cambió": todo habría sido actualización. |
 | 8 | Claude Code | Confirmación de campos, registro en la copia del maestro, archivo, historial, `procesados.json` y pruebas de punta a punta con los 6 mensajes. | Unas validaciones de fechas y de país escritas de forma enredada; se simplificaron antes de probar. Una prueba que esperaba "mayor o igual a 0" para "-5": el valor ya se rechaza antes por no tener forma de número sin signo. |
+| 9 | Claude Code | Reglas de las alertas, plantilla Jinja2, consulta del maestro, prueba *golden* del reporte y una pieza de prueba común que procesa los 6 mensajes. | Buscar el cliente solo sin tildes: "Industrias Delta SAS" no encontraba "S.A.S."; se quitaron también los puntos. Un comentario que decía "8 herramientas" cuando el plan tiene 7. |
 
 ---
 

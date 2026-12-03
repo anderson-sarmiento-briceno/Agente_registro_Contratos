@@ -1,0 +1,82 @@
+{#-
+  Plantilla del reporte out/alertas.md (Paso 9, HU-6).
+  Recibe `a`, un objeto Alertas (dominio/alertas.py). Los cálculos ya vienen hechos:
+  aquí solo se redacta. Todo texto que viene del maestro pasa por el filtro `celda`.
+-#}
+# Alertas de contratos vigentes
+
+Fecha de referencia: **{{ a.hoy }}** · Contratos en el maestro: **{{ a.total_contratos }}**
+
+| Alerta | Contratos |
+|---|---|
+| Vencen en {{ a.dias_alerta }} días o menos | {{ a.vencen | length }} |
+| Pólizas pendientes | {{ a.polizas_pendientes | length }} |
+| Registrados desde el {{ a.fecha_corte }} | {{ a.registrados_desde_corte | length }} |
+| Ya vencidos | {{ a.vencidos | length }} |
+| Sin comercial asignado | {{ a.sin_comercial | length }} |
+
+## Vencen en {{ a.dias_alerta }} días o menos
+
+{% if a.vencen %}
+| Contrato | Cliente | Vence | Faltan | Póliza | Comercial |
+|---|---|---|---|---|---|
+{% for c in a.vencen %}
+| {{ c.id_contrato | celda }} | {{ c.cliente | celda }} | {{ c.fecha_fin }} | {{ c.dias_para_vencer | dias }} | {{ c.estado_poliza }} | {{ c.comercial | celda }} |
+{% endfor %}
+{% else %}
+Ninguno.
+{% endif %}
+
+## Pólizas pendientes
+
+Contratos que requieren póliza y cuya póliza no está vigente.
+
+{% if a.polizas_pendientes %}
+| Contrato | Cliente | Pólizas | Estado | Vence | Comercial |
+|---|---|---|---|---|---|
+{% for c in a.polizas_pendientes %}
+| {{ c.id_contrato | celda }} | {{ c.cliente | celda }} | {{ c.tipo_poliza | join(", ") | celda }} | {{ c.estado_poliza }} | {{ c.fecha_fin }} | {{ c.comercial | celda }} |
+{% endfor %}
+{% else %}
+Ninguna.
+{% endif %}
+
+## Registrados desde el {{ a.fecha_corte }}
+
+{% if a.registrados_desde_corte %}
+| Contrato | Cliente | Registrado | Vence | Comercial |
+|---|---|---|---|---|
+{% for c in a.registrados_desde_corte %}
+| {{ c.id_contrato | celda }} | {{ c.cliente | celda }} | {{ c.fecha_registro }} | {{ c.fecha_fin }} | {{ c.comercial | celda }} |
+{% endfor %}
+{% else %}
+Ninguno.
+{% endif %}
+
+## Ya vencidos
+
+Siguen en el maestro aunque su fecha de fin ya pasó: confirme si terminaron (acta de terminación) o si se prorrogaron.
+
+{% if a.vencidos %}
+| Contrato | Cliente | Venció | Hace | Comercial |
+|---|---|---|---|---|
+{% for c in a.vencidos %}
+| {{ c.id_contrato | celda }} | {{ c.cliente | celda }} | {{ c.fecha_fin }} | {{ c.dias_para_vencer | dias }} | {{ c.comercial | celda }} |
+{% endfor %}
+{% else %}
+Ninguno.
+{% endif %}
+
+## Sin comercial asignado
+
+El remitente no estaba en la lista de comerciales (RN10): el dueño del maestro debe completarlo.
+
+{% if a.sin_comercial %}
+| Contrato | Cliente | Registrado |
+|---|---|---|
+{% for c in a.sin_comercial %}
+| {{ c.id_contrato | celda }} | {{ c.cliente | celda }} | {{ c.fecha_registro }} |
+{% endfor %}
+{% else %}
+Ninguno.
+{% endif %}
