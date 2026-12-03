@@ -137,6 +137,24 @@ CAMPOS_REVISABLES: tuple[str, ...] = (
 )
 
 
+DecisionConfirmacion = Literal["aceptar", "corregir"]
+
+
+class Confirmacion(BaseModel):
+    """Lo que decidió la analista sobre un campo (HU-4): queda guardado en la extracción
+    para saber siempre quién confirmó qué, cuándo y qué valor había antes.
+    Los valores van como texto, en el formato del maestro ("2027-08-31", "0", "true")."""
+
+    model_config = ConfigDict(frozen=True)
+
+    campo: str
+    decision: DecisionConfirmacion  # aceptar el valor propuesto o corregirlo
+    valor_anterior: str | None  # None si la extracción no lo encontró
+    valor_confirmado: str
+    confirmado_por: str
+    fecha: date  # la fecha de referencia de la ejecución (RN8)
+
+
 class ContratoExtraido(BaseModel):
     """Todo lo que se extrajo de un documento. Se guarda en out/extracciones/<mensaje>.json
     y de ahí lo leen las herramientas siguientes: el modelo nunca lo transporta (D3).
@@ -167,6 +185,17 @@ class ContratoExtraido(BaseModel):
     requiere_poliza: CampoExtraido[bool] | None
     tipo_poliza: CampoExtraido[list[TipoPoliza]] | None
     avisos: list[str] = Field(default_factory=list)
+    # Las decisiones de la analista sobre este documento, en orden (Paso 8).
+    confirmaciones: list[Confirmacion] = Field(default_factory=list)
+
+    def campos_confirmados(self) -> list[str]:
+        """Los campos que confirmó una persona (método confirmado_por_persona)."""
+        return [
+            nombre
+            for nombre in CAMPOS_REVISABLES
+            if isinstance(campo := getattr(self, nombre), CampoBase)
+            and campo.metodo == "confirmado_por_persona"
+        ]
 
     def campos_baja_confianza(self, umbral: float) -> list[str]:
         """Los campos del maestro con confianza menor al umbral (0.8 en reglas.yaml)."""

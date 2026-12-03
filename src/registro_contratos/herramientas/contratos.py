@@ -9,7 +9,10 @@ del negocio está en dominio/ (principio 1). Se van agregando paso a paso:
   Paso 9  contratos_alertas, contratos_consultar_maestro
 """
 
-from typing import Annotated
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from pathlib import Path
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,7 +21,17 @@ from registro_contratos.dominio.buzon import (
     documentos_del_mensaje,
     listar_pendientes,
 )
-from registro_contratos.dominio.clasificacion import Validacion, clasificar, rechazar
+from registro_contratos.dominio.clasificacion import (
+    Diferencia,
+    Validacion,
+    clasificar,
+    rechazar,
+)
+from registro_contratos.dominio.confirmacion import (
+    ConfirmacionInvalida,
+    confirmar,
+    conservar_confirmados,
+)
 from registro_contratos.dominio.extraccion.almacen import (
     CARPETA_EXTRACCIONES,
     ExtraccionDanada,
@@ -26,7 +39,10 @@ from registro_contratos.dominio.extraccion.almacen import (
     ids_en_extracciones,
     leer_extraccion,
 )
-from registro_contratos.dominio.extraccion.confianza import ContratoExtraido
+from registro_contratos.dominio.extraccion.confianza import (
+    ContratoExtraido,
+    DecisionConfirmacion,
+)
 from registro_contratos.dominio.extraccion.extractor import DocumentoVacio, extraer_contrato
 from registro_contratos.dominio.extraccion.fechas import FechaInvalida
 from registro_contratos.dominio.extraccion.valores import CifraInvalida, MonedaDesconocida
@@ -38,8 +54,28 @@ from registro_contratos.dominio.lectura import (
     leer_correo,
     leer_maestro,
 )
-from registro_contratos.dominio.modelos import Correo, FilaMaestro
-from registro_contratos.dominio.procesados import ARCHIVO_PROCESADOS, leer_procesados
+from registro_contratos.dominio.maestro import (
+    ARCHIVO_HISTORIAL,
+    AccionRegistro,
+    EntradaHistorial,
+    RegistroInvalido,
+    agregar_al_historial,
+    archivar,
+    cambios_de_insercion,
+    cambios_entre,
+    escribir_maestro,
+    fila_actualizada,
+    fila_nueva,
+    ruta_documento_al_lado,
+    ruta_documento_nuevo,
+)
+from registro_contratos.dominio.modelos import Clasificacion, Correo, EstadoPoliza, FilaMaestro
+from registro_contratos.dominio.procesados import (
+    ARCHIVO_PROCESADOS,
+    MensajeProcesado,
+    leer_procesados,
+    marcar_procesado,
+)
 from registro_contratos.herramientas.base import (
     REGISTRO,
     Argumentos,
@@ -50,7 +86,8 @@ from registro_contratos.herramientas.base import (
 from registro_contratos.herramientas.contexto import Contexto
 from registro_contratos.herramientas.errores import ErrorHerramienta
 
-# La copia de trabajo del repositorio documental: out/sharepoint/ (RN6). La crea el Paso 8.
+# La copia de trabajo del repositorio documental: out/sharepoint/ (RN6). La primera vez
+# que se registra algo, contratos_registrar escribe ahí la copia del maestro de datos/.
 CARPETA_SHAREPOINT = "sharepoint"
 
 
@@ -75,14 +112,7 @@ def _resumir_buzon(buzon: BuzonPendiente) -> str:
     resumir=_resumir_buzon,
 )
 def leer_buzon(args: SinArgumentos, ctx: Contexto) -> Resultado[BuzonPendiente]:
-    procesados = leer_procesados(ctx.ruta_out(ARCHIVO_PROCESADOS))
-    if procesados.errores:
-        detalle = "; ".join(p.mensaje for p in procesados.errores)
-        raise ErrorHerramienta(
-            f"{ARCHIVO_PROCESADOS} está dañado ({detalle}). Sin ese archivo no se puede "
-            "saber qué mensajes faltan; revíselo antes de seguir."
-        )
-    ids_procesados = {mensaje_id for mensaje_id, _ in procesados.datos}
+    ids_procesados = {mensaje_id for mensaje_id, _ in _procesados(ctx)}
     return exito(listar_pendientes(ctx.raiz, ids_procesados, ctx.reglas()))
 
 
@@ -199,15 +229,32 @@ def extraer(args: ExtraerArgs, ctx: Contexto) -> Resultado[ResultadoExtraccion]:
     # 4. Los representantes se tapan en el log de aquí en adelante; no viajan al modelo.
     ctx.nombres_sensibles.update(extraccion.nombres_sensibles)
 
-    # 5. Se guarda para validar, confirmar y registrar (D3).
-    ruta = guardar_extraccion(carpeta, extraccion.contrato)
+    # 5. Si ya se había extraído, lo que confirmó la analista se conserva (Paso 8).
+    contrato = _conservar_lo_confirmado(carpeta, extraccion.contrato)
+
+    # 6. Se guarda para validar, confirmar y registrar (D3).
+    ruta = guardar_extraccion(carpeta, contrato)
     return exito(
         ResultadoExtraccion(
-            contrato=extraccion.contrato,
-            requiere_revision=extraccion.contrato.campos_baja_confianza(reglas.umbral_revision),
+            contrato=contrato,
+            requiere_revision=contrato.campos_baja_confianza(reglas.umbral_revision),
             guardado_en=ruta.relative_to(ctx.carpeta_salida.resolve()).as_posix(),
         )
     )
+
+
+def _conservar_lo_confirmado(carpeta: Path, nuevo: ContratoExtraido) -> ContratoExtraido:
+    """Lleva a la extracción nueva los campos que la analista ya confirmó en la anterior.
+    Si la anterior está dañada no se puede saber qué confirmó: se reemplaza y se avisa."""
+    try:
+        anterior = leer_extraccion(carpeta, nuevo.mensaje_id)
+    except ExtraccionDanada:
+        aviso = (
+            "la extracción anterior estaba dañada y se reemplazó; si tenía campos "
+            "confirmados, hay que confirmarlos de nuevo"
+        )
+        return nuevo.model_copy(update={"avisos": [*nuevo.avisos, aviso]})
+    return conservar_confirmados(nuevo, anterior)
 
 
 # --- contratos_validar (HU-3) ------------------------------------------------------
@@ -237,25 +284,32 @@ def _resumir_validacion(validacion: Validacion) -> str:
     resumir=_resumir_validacion,
 )
 def validar(args: ValidarArgs, ctx: Contexto) -> Resultado[Validacion]:
+    return exito(_clasificar_mensaje(ctx, args.mensaje_id).validacion)
+
+
+@dataclass(frozen=True)
+class _MensajeClasificado:
+    """Lo que necesitan validar, confirmar y registrar: la decisión y la extracción."""
+
+    validacion: Validacion
+    contrato: ContratoExtraido | None  # None si se rechazó sin extraer (RN4)
+
+
+def _clasificar_mensaje(ctx: Contexto, mensaje_id: str) -> _MensajeClasificado:
+    """Clasifica un mensaje con el maestro de ESTE momento. Lo usan validar, confirmar y
+    registrar: registrar vuelve a clasificar en vez de confiar en una validación vieja (D35)."""
     reglas = ctx.reglas()
-    correo = _leer_correo(ctx, args.mensaje_id)
+    correo = _leer_correo(ctx, mensaje_id)
 
     # 1. Sin documento contractual se rechaza (RN4), aunque no se haya extraído nada.
     documentos, motivos = documentos_del_mensaje(ctx.raiz, correo, reglas.siglas_identificador)
+    contrato: ContratoExtraido | None = None
     if not documentos:
         detalle = "; ".join(motivos) or "no tiene adjuntos"
-        validacion = rechazar(args.mensaje_id, f"{detalle} (RN4)")
+        validacion = rechazar(mensaje_id, f"{detalle} (RN4)")
     else:
         # 2. La extracción GUARDADA (D3): el modelo no transporta los valores.
-        try:
-            contrato = leer_extraccion(ctx.ruta_out(CARPETA_EXTRACCIONES), args.mensaje_id)
-        except ExtraccionDanada as error:
-            raise ErrorHerramienta(f"la extracción guardada está dañada: {error}") from error
-        if contrato is None:
-            raise ErrorHerramienta(
-                f"el mensaje {args.mensaje_id} todavía no se ha extraído: "
-                "use primero contratos_extraer"
-            )
+        contrato = _extraccion_guardada(ctx, mensaje_id)
         validacion = clasificar(contrato, _maestro_vigente(ctx), reglas)
 
     # 3. El comercial que lo envió (RN10): si no está registrado, se avisa y no bloquea.
@@ -267,12 +321,343 @@ def validar(args: ValidarArgs, ctx: Contexto) -> Resultado[Validacion]:
             f"el remitente {correo.de} no está en {ARCHIVO_COMERCIALES}; "
             "el campo comercial quedará vacío para completarlo (RN10)"
         )
+    validacion = validacion.model_copy(
+        update={
+            "comercial": comercial.nombre if comercial else None,
+            "remitente_registrado": comercial is not None,
+            "avisos": avisos,
+        }
+    )
+    return _MensajeClasificado(validacion=validacion, contrato=contrato)
+
+
+def _extraccion_guardada(ctx: Contexto, mensaje_id: str) -> ContratoExtraido:
+    """La extracción de out/extracciones/, o un error claro si falta o está dañada."""
+    try:
+        contrato = leer_extraccion(ctx.ruta_out(CARPETA_EXTRACCIONES), mensaje_id)
+    except ExtraccionDanada as error:
+        raise ErrorHerramienta(f"la extracción guardada está dañada: {error}") from error
+    if contrato is None:
+        raise ErrorHerramienta(
+            f"el mensaje {mensaje_id} todavía no se ha extraído: use primero contratos_extraer"
+        )
+    return contrato
+
+
+def _procesados(ctx: Contexto) -> list[tuple[str, MensajeProcesado]]:
+    """Lo que dice out/procesados.json. Si está dañado, se detiene: sin él no se sabe si un
+    mensaje ya se registró, y adivinar podría registrarlo dos veces."""
+    procesados = leer_procesados(ctx.ruta_out(ARCHIVO_PROCESADOS))
+    if procesados.errores:
+        detalle = "; ".join(p.mensaje for p in procesados.errores)
+        raise ErrorHerramienta(
+            f"{ARCHIVO_PROCESADOS} está dañado ({detalle}). Sin ese archivo no se puede "
+            "saber qué mensajes faltan; revíselo antes de seguir."
+        )
+    return procesados.datos
+
+
+# --- contratos_confirmar_campo (HU-4) ----------------------------------------------
+# Los campos que se pueden confirmar: los mismos de CAMPOS_REVISABLES (una prueba lo
+# verifica). Se escriben aquí como Literal para que el esquema que ve el modelo los liste.
+CampoConfirmable = Literal[
+    "id_contrato",
+    "cliente",
+    "nit_cliente",
+    "pais",
+    "objeto",
+    "valor",
+    "moneda",
+    "fecha_inicio",
+    "fecha_fin",
+    "requiere_poliza",
+    "tipo_poliza",
+]
+
+
+class ConfirmarCampoArgs(ArgumentosMensaje):
+    campo: Annotated[CampoConfirmable, Field(description="El campo que se confirma")]
+    decision: Annotated[
+        DecisionConfirmacion,
+        Field(description="aceptar el valor propuesto, o corregir con el valor correcto"),
+    ]
+    valor: Annotated[
+        str | None,
+        Field(
+            max_length=300,
+            description=(
+                "Solo al corregir: el valor correcto en el formato del maestro, por ejemplo "
+                "2027-08-31, 0, true o cumplimiento;calidad"
+            ),
+        ),
+    ] = None
+
+
+class ResultadoConfirmacion(BaseModel):
+    """Lo que se mostrará en la tarjeta de la analista y lo que ve el modelo."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mensaje_id: str
+    campo: str
+    decision: DecisionConfirmacion
+    valor_anterior: str | None
+    valor_confirmado: str
+    confirmado_por: str
+    requiere_revision: list[str]  # los campos que todavía faltan por confirmar
+
+
+def _resumir_confirmacion(resultado: ResultadoConfirmacion) -> str:
+    """Frase del log: el campo y la decisión, sin el valor."""
+    pendientes = ", ".join(resultado.requiere_revision) or "ninguno"
+    return f"{resultado.campo}: {resultado.decision}; quedan en revisión: {pendientes}"
+
+
+@REGISTRO.herramienta(
+    nombre="contratos_confirmar_campo",
+    descripcion=(
+        "Confirma un campo en revisión de un mensaje ya extraído: aceptar el valor propuesto "
+        "o corregirlo con el valor que dio la analista. El valor corregido se valida igual "
+        "que uno extraído. Requiere la aprobación de la persona: el servidor muestra qué se "
+        "va a escribir y solo se ejecuta si pulsa Aprobar. Devuelve los campos que siguen "
+        "en revisión."
+    ),
+    argumentos=ConfirmarCampoArgs,
+    requiere_confirmacion=True,
+    resumir=_resumir_confirmacion,
+)
+def confirmar_campo(
+    args: ConfirmarCampoArgs, ctx: Contexto
+) -> Resultado[ResultadoConfirmacion]:
+    # 1. Un mensaje ya registrado no se cambia: el maestro ya tiene esos valores.
+    procesado = dict(_procesados(ctx)).get(args.mensaje_id)
+    if procesado is not None:
+        raise ErrorHerramienta(
+            f"el mensaje {args.mensaje_id} ya se registró ({procesado.clasificacion}); "
+            "sus campos ya no se pueden cambiar"
+        )
+
+    # 2. Se aplica sobre la extracción GUARDADA y se vuelve a guardar (D3).
+    contrato = _extraccion_guardada(ctx, args.mensaje_id)
+    try:
+        confirmado = confirmar(
+            contrato,
+            nombre=args.campo,
+            decision=args.decision,
+            valor=args.valor,
+            confirmado_por=ctx.usuario,
+            hoy=ctx.hoy,
+            reglas=ctx.reglas(),
+        )
+    except ConfirmacionInvalida as error:
+        raise ErrorHerramienta(str(error)) from error
+    guardar_extraccion(ctx.ruta_out(CARPETA_EXTRACCIONES), confirmado)
+
+    # 3. Qué falta: se vuelve a clasificar (puede quedar algún conflicto con el maestro).
+    validacion = _clasificar_mensaje(ctx, args.mensaje_id).validacion
+    decision = confirmado.confirmaciones[-1]
     return exito(
-        validacion.model_copy(
-            update={
-                "comercial": comercial.nombre if comercial else None,
-                "remitente_registrado": comercial is not None,
-                "avisos": avisos,
-            }
+        ResultadoConfirmacion(
+            mensaje_id=args.mensaje_id,
+            campo=decision.campo,
+            decision=decision.decision,
+            valor_anterior=decision.valor_anterior,
+            valor_confirmado=decision.valor_confirmado,
+            confirmado_por=decision.confirmado_por,
+            requiere_revision=[r.campo for r in validacion.requiere_revision],
         )
     )
+
+
+# --- contratos_registrar (HU-5) ----------------------------------------------------
+class RegistrarArgs(ArgumentosMensaje):
+    pass
+
+
+AccionResultado = Literal["insertar", "actualizar", "sin_cambios", "rechazar", "ya_procesado"]
+
+
+class ResultadoRegistro(BaseModel):
+    """Qué se hizo. No lleva el texto del contrato ni nombres de representantes."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mensaje_id: str
+    clasificacion: Clasificacion
+    accion: AccionResultado
+    id_contrato: str | None  # la fila del maestro afectada (None si se rechazó)
+    documento: str | None = None  # dónde se archivó, relativo a out/sharepoint/
+    cambios: list[Diferencia] = Field(default_factory=list)  # solo en una actualización
+    estado_poliza: EstadoPoliza | None = None
+    avisos: list[str] = Field(default_factory=list)
+
+
+def _resumir_registro(resultado: ResultadoRegistro) -> str:
+    """Frase del log: la acción, el contrato y cuántos campos cambiaron."""
+    return f"{resultado.accion} {resultado.id_contrato or '-'}; cambios: {len(resultado.cambios)}"
+
+
+@REGISTRO.herramienta(
+    nombre="contratos_registrar",
+    descripcion=(
+        "Registra un mensaje ya extraído según su clasificación: nuevo inserta la fila en el "
+        "maestro, actualizacion modifica la fila existente, duplicado y rechazado solo lo "
+        "marcan como procesado. Archiva el documento y deja la línea del historial. Se "
+        "niega mientras haya campos en revisión. Registrar dos veces no duplica nada."
+    ),
+    argumentos=RegistrarArgs,
+    resumir=_resumir_registro,
+)
+def registrar(args: RegistrarArgs, ctx: Contexto) -> Resultado[ResultadoRegistro]:
+    # 1. ¿Ya se procesó? Entonces no se toca nada (registrar dos veces no duplica, HU-5).
+    procesados = _procesados(ctx)
+    anterior = dict(procesados).get(args.mensaje_id)
+    if anterior is not None:
+        return exito(
+            ResultadoRegistro(
+                mensaje_id=args.mensaje_id,
+                clasificacion=anterior.clasificacion,
+                accion="ya_procesado",
+                id_contrato=anterior.id_contrato,
+                avisos=[f"el mensaje ya se procesó el {anterior.fecha}; no se cambió nada"],
+            )
+        )
+
+    # 2. Se clasifica DE NUEVO, con el maestro de este momento (D35).
+    clasificado = _clasificar_mensaje(ctx, args.mensaje_id)
+    validacion = clasificado.validacion
+    escribe = validacion.clasificacion in ("nuevo", "actualizacion")
+
+    # 3. Lo dudoso no se registra sin la persona (principio 3, RN5).
+    if escribe and validacion.requiere_revision:
+        campos = ", ".join(r.campo for r in validacion.requiere_revision)
+        raise ErrorHerramienta(
+            f"requiere revisión: {campos}. Confirme cada campo con contratos_confirmar_campo "
+            "antes de registrar"
+        )
+
+    # 4. Se escribe: primero el documento, luego el maestro.
+    carpeta = ctx.ruta_out(CARPETA_SHAREPOINT)
+    try:
+        escrito = _escribir(ctx, validacion, clasificado.contrato, carpeta)
+    except RegistroInvalido as error:
+        raise ErrorHerramienta(str(error)) from error
+
+    # 5. El historial y procesados, al final: solo se anota lo que de verdad se escribió.
+    contrato = clasificado.contrato
+    agregar_al_historial(
+        carpeta / ARCHIVO_HISTORIAL,
+        EntradaHistorial(
+            ts=ctx.reloj(),
+            fecha=ctx.hoy,
+            mensaje_id=args.mensaje_id,
+            id_contrato=escrito.id_contrato,
+            accion=escrito.accion,
+            cambios=escrito.cambios_historial,
+            documento=escrito.documento,
+            confirmados=contrato.campos_confirmados() if contrato else [],
+            # Un duplicado con un conflicto no bloquea, pero queda anotado (Paso 8).
+            revision_sin_resolver=[] if escribe else validacion.requiere_revision,
+        ),
+    )
+    marcar_procesado(
+        ctx.ruta_out(ARCHIVO_PROCESADOS),
+        procesados,
+        args.mensaje_id,
+        MensajeProcesado(
+            clasificacion=validacion.clasificacion, fecha=ctx.hoy, id_contrato=escrito.id_contrato
+        ),
+    )
+    return exito(
+        ResultadoRegistro(
+            mensaje_id=args.mensaje_id,
+            clasificacion=validacion.clasificacion,
+            accion=escrito.accion,
+            id_contrato=escrito.id_contrato,
+            documento=escrito.documento,
+            cambios=escrito.cambios,
+            estado_poliza=escrito.estado_poliza,
+            avisos=[*validacion.avisos, *escrito.avisos],
+        )
+    )
+
+
+@dataclass(frozen=True)
+class _Escrito:
+    """Lo que quedó escrito en out/sharepoint/ para un mensaje."""
+
+    accion: AccionRegistro
+    id_contrato: str | None
+    documento: str | None = None
+    cambios: list[Diferencia] = dataclass_field(default_factory=list)  # para el modelo
+    cambios_historial: list[Diferencia] = dataclass_field(default_factory=list)
+    estado_poliza: EstadoPoliza | None = None
+    avisos: list[str] = dataclass_field(default_factory=list)
+
+
+def _escribir(
+    ctx: Contexto, validacion: Validacion, contrato: ContratoExtraido | None, carpeta: Path
+) -> _Escrito:
+    """Ejecuta la clasificación: inserta, actualiza o no toca el maestro."""
+    if validacion.clasificacion == "rechazado":
+        return _Escrito(accion="rechazar", id_contrato=None)
+    if validacion.clasificacion == "duplicado":
+        return _Escrito(accion="sin_cambios", id_contrato=validacion.id_contrato_existente)
+    if contrato is None:  # nuevo y actualización siempre vienen de una extracción
+        raise RegistroInvalido("falta la extracción del mensaje")
+
+    maestro = _maestro_vigente(ctx)
+    contenido = _documento(ctx, contrato)
+    extension = Path(contrato.adjunto).suffix or ".txt"
+    if validacion.clasificacion == "nuevo":
+        ruta = ruta_documento_nuevo(contrato, ctx.reglas(), extension)
+        fila, avisos = fila_nueva(
+            contrato, comercial=validacion.comercial, ruta_documento=ruta, hoy=ctx.hoy
+        )
+        if any(f.id_contrato == fila.id_contrato for f in maestro):
+            raise RegistroInvalido(f"el {fila.id_contrato} ya está en el maestro")
+        filas = [*maestro, fila]
+        escrito = _Escrito(
+            accion="insertar",
+            id_contrato=fila.id_contrato,
+            documento=ruta,
+            cambios_historial=cambios_de_insercion(fila),
+            estado_poliza=fila.estado_poliza,
+            avisos=avisos,
+        )
+    else:
+        por_id = {f.id_contrato: f for f in maestro}
+        antes = por_id.get(validacion.id_contrato_existente or "")
+        if antes is None:
+            raise RegistroInvalido(
+                f"el {validacion.id_contrato_existente} ya no está en el maestro"
+            )
+        ruta = ruta_documento_al_lado(antes, contrato, extension)
+        fila = fila_actualizada(antes, validacion.diferencias)
+        filas = [fila if f.id_contrato == fila.id_contrato else f for f in maestro]
+        cambios = cambios_entre(antes, fila)  # incluye el estado de la póliza (RN9)
+        escrito = _Escrito(
+            accion="actualizar",
+            id_contrato=fila.id_contrato,
+            documento=ruta,
+            cambios=cambios,
+            cambios_historial=cambios,
+            estado_poliza=fila.estado_poliza,
+        )
+
+    # Primero el documento: si falla, el maestro no se toca. Si luego falla el maestro,
+    # el documento ya archivado no estorba (registrar de nuevo lo encuentra igual).
+    archivar(carpeta, ruta, contenido)
+    escribir_maestro(carpeta / ARCHIVO_MAESTRO, filas)
+    return escrito
+
+
+def _documento(ctx: Contexto, contrato: ContratoExtraido) -> bytes:
+    """Los bytes del adjunto, tal cual, para archivarlo sin cambiarle nada."""
+    ruta = ctx.ruta_datos(CARPETA_BUZON, contrato.mensaje_id, contrato.adjunto)
+    try:
+        return ruta.read_bytes()
+    except OSError as error:
+        raise ErrorHerramienta(
+            f"no se pudo leer {contrato.adjunto} de {contrato.mensaje_id} para archivarlo"
+        ) from error

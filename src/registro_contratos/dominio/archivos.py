@@ -15,13 +15,19 @@ from pathlib import Path
 
 
 def escribir_texto_seguro(ruta: Path, texto: str) -> None:
-    """Escribe `texto` en `ruta` (UTF-8, fin de línea LF) sin dejarlo nunca a medias."""
+    """Escribe `texto` en `ruta` (UTF-8, fin de línea LF) sin dejarlo nunca a medias.
+    Python no cambia los "\\n" al codificar, así que el archivo queda con LF."""
+    escribir_bytes_seguro(ruta, texto.encode("utf-8"))
+
+
+def escribir_bytes_seguro(ruta: Path, contenido: bytes) -> None:
+    """Igual, con bytes: sirve para copiar un documento tal cual (Paso 8, archivo)."""
     ruta.parent.mkdir(parents=True, exist_ok=True)
     # delete=False: el temporal no se borra al cerrarlo, porque luego se renombra.
     with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", newline="\n", dir=ruta.parent, suffix=".tmp", delete=False
+        "wb", dir=ruta.parent, suffix=".tmp", delete=False
     ) as temporal:
-        temporal.write(texto)
+        temporal.write(contenido)
         temporal.flush()
         os.fsync(temporal.fileno())  # que quede en el disco, no solo en memoria
     try:

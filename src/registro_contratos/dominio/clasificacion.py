@@ -30,7 +30,7 @@ from registro_contratos.dominio.extraccion.confianza import (
     CampoExtraido,
     ContratoExtraido,
 )
-from registro_contratos.dominio.modelos import Clasificacion, FilaMaestro
+from registro_contratos.dominio.modelos import Clasificacion, FilaMaestro, texto_csv
 from registro_contratos.dominio.reglas import Reglas
 from registro_contratos.dominio.texto import similitud
 
@@ -236,7 +236,7 @@ def _diferencias(contrato: ContratoExtraido, fila: FilaMaestro) -> list[Diferenc
         anterior = getattr(fila, nombre)
         if nuevo is not None and nuevo != anterior:
             diferencias.append(
-                Diferencia(campo=nombre, antes=_texto(anterior), ahora=_texto(nuevo))
+                Diferencia(campo=nombre, antes=texto_csv(anterior), ahora=texto_csv(nuevo))
             )
     return diferencias
 
@@ -244,10 +244,16 @@ def _diferencias(contrato: ContratoExtraido, fila: FilaMaestro) -> list[Diferenc
 def _conflictos(
     contrato: ContratoExtraido, fila: FilaMaestro, coincidencia: Coincidencia
 ) -> list[Revision]:
-    """Datos que no deberían cambiar nunca en un mismo contrato (RN5)."""
+    """Datos que no deberían cambiar nunca en un mismo contrato (RN5).
+
+    Si la analista ya confirmó el campo (método confirmado_por_persona), el conflicto deja
+    de bloquear: ella lo revisó y decidió seguir (decisión del Paso 8). El maestro no
+    cambia por eso: el NIT y el país no están en CAMPOS_COMPARADOS."""
     conflictos = []
     nit = contrato.nit_cliente.valor
-    if nit is not None and nit != fila.nit_cliente:
+    nit_confirmado = contrato.nit_cliente.metodo == "confirmado_por_persona"
+    pais_confirmado = contrato.pais.metodo == "confirmado_por_persona"
+    if nit is not None and nit != fila.nit_cliente and not nit_confirmado:
         conflictos.append(
             Revision(
                 campo="nit_cliente",
@@ -256,7 +262,7 @@ def _conflictos(
             )
         )
     pais = contrato.pais.valor
-    if pais is not None and pais != fila.pais:
+    if pais is not None and pais != fila.pais and not pais_confirmado:
         conflictos.append(
             Revision(
                 campo="pais",
@@ -264,6 +270,7 @@ def _conflictos(
             )
         )
     # Se encontró por NIT (no por número) y el documento sí trae un número, distinto.
+    # Un número confirmado ya no tiene el método "encabezado", así que deja de salir aquí.
     if coincidencia != "id_contrato" and contrato.id_contrato.metodo == "encabezado":
         conflictos.append(
             Revision(
@@ -293,8 +300,9 @@ def _avisos_de_poliza(
 ) -> list[str]:
     """RN9: si se amplía el plazo de un contrato con póliza, hay que ampliar la póliza."""
     fin = _valor(contrato, "fecha_fin")
-    amplia = isinstance(fin, date) and fin > fila.fecha_fin
-    if fila.requiere_poliza and amplia and any(d.campo == "fecha_fin" for d in diferencias):
+    nuevo_fin = fin if isinstance(fin, date) else None
+    cambia_fin = any(d.campo == "fecha_fin" for d in diferencias)
+    if cambia_fin and amplia_plazo_con_poliza(fila, nuevo_fin):
         return [
             "se amplía el plazo de un contrato con póliza: al registrar, el estado de la "
             "póliza quedará pendiente hasta que se amplíe su vigencia (RN9)"
@@ -302,12 +310,8 @@ def _avisos_de_poliza(
     return []
 
 
-def _texto(valor: object) -> str:
-    """Un valor en el formato del CSV del maestro."""
-    if isinstance(valor, bool):
-        return "true" if valor else "false"
-    if isinstance(valor, date):
-        return valor.isoformat()
-    if isinstance(valor, list):
-        return ";".join(str(v) for v in valor)
-    return str(valor)  # textos y Decimal: str(Decimal("520000.00")) es "520000.00"
+def amplia_plazo_con_poliza(fila: FilaMaestro, nuevo_fin: date | None) -> bool:
+    """¿La nueva fecha de fin alarga un contrato que tiene póliza? (RN9)
+    La usan el aviso de aquí y el registro (Paso 8), que deja la póliza pendiente."""
+    return fila.requiere_poliza and nuevo_fin is not None and nuevo_fin > fila.fecha_fin
+

@@ -6,8 +6,9 @@ Todo lo que depende del entorno entra por aquí, y así las pruebas y la demo pu
 la fecha (RN8) o usar una carpeta temporal en lugar de la real.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from registro_contratos.config import RAIZ_PROYECTO
@@ -30,6 +31,12 @@ class Contexto:
     # Nombres de personas que nunca deben quedar en el log (por ejemplo, los
     # representantes legales que encuentre la extracción). Se van agregando.
     nombres_sensibles: set[str] = field(default_factory=set)
+    # Quién está trabajando: queda en cada confirmación (HU-4). Por ahora "analista"; en
+    # el Paso 14 será el usuario de la sesión del front.
+    usuario: str = "analista"
+    # El reloj para el momento exacto del historial. Se inyecta, igual que `hoy`, para que
+    # las pruebas y la demo puedan fijarlo y obtener siempre el mismo resultado.
+    reloj: Callable[[], datetime] = field(default=lambda: datetime.now(UTC), repr=False)
     # Las reglas de config/reglas.yaml, cargadas la primera vez que se piden (ver reglas()).
     _reglas: Reglas | None = field(default=None, init=False, repr=False)
 

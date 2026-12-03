@@ -207,6 +207,18 @@ class FilaMaestro(BaseModel):
         }
 
 
+def texto_csv(valor: object) -> str:
+    """Un valor suelto en el formato del CSV del maestro: el mismo que usa a_csv().
+    Lo usan las diferencias (Paso 7), las confirmaciones y el historial (Paso 8)."""
+    if isinstance(valor, bool):
+        return "true" if valor else "false"
+    if isinstance(valor, date):
+        return valor.isoformat()
+    if isinstance(valor, list):
+        return ";".join(str(v) for v in valor)
+    return str(valor)  # textos y Decimal: str(Decimal("520000.00")) es "520000.00"
+
+
 # Encabezados del CSV, en orden. Una prueba verifica que coincidan con los campos del modelo.
 COLUMNAS_MAESTRO: tuple[str, ...] = (
     "id_contrato",

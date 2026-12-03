@@ -22,7 +22,7 @@
 | 5 | Reglas de negocio configurables | F1 | ✅ |
 | 6 | Extracción con confianza | F1 | ✅ |
 | 7 | Validación y clasificación | F1 | ✅ |
-| 8 | Confirmación de campos, registro y archivo | F1 | ⬜ |
+| 8 | Confirmación de campos, registro y archivo | F1 | ✅ |
 | 9 | Alertas y consulta del maestro | F1 | ⬜ |
 | 10 | Demostración sin modelo y pruebas *golden* | F1 | ⬜ |
 | 11 | Adaptador del modelo de lenguaje | F2 | ⬜ |
@@ -144,8 +144,30 @@
 - `contratos_registrar` se niega con "requiere revisión: …" mientras queden campos pendientes; si no, inserta, actualiza o solo marca como procesado según la clasificación.
 - Escribe en la copia `out/sharepoint/maestro-contratos.csv` (nunca en `datos/`), de forma segura (temporal + reemplazo), archiva en `Contratos/<año>/<cliente-slug>/<id_contrato>.<ext>` (el otrosí al lado del contrato, D6 del plan), agrega la línea en `historial.jsonl` y marca `out/procesados.json`.
 - Registrar dos veces el mismo mensaje no duplica nada.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente ya **escribe**. Registra en la copia del maestro lo que está limpio y archiva el documento. Deja una línea de historial por cada mensaje. Lo dudoso espera a que la analista lo confirme campo por campo.
+- **Confirmar un campo** (`contratos_confirmar_campo`, `dominio/confirmacion.py`): la analista **acepta** el valor propuesto o lo **corrige**. Un valor corregido se revisa igual que uno sacado del contrato: "31/08/2027" se rechaza y pide "2027-08-31". El campo queda con confianza 1.0 y se anota quién confirmó, cuándo y qué había antes. La herramienta está marcada como "requiere confirmación": desde el Paso 14, el servidor solo la ejecutará cuando la persona pulse Aprobar.
+- **Registrar** (`contratos_registrar`): vuelve a clasificar el mensaje en ese momento. Si queda algo en revisión, se niega con "requiere revisión: valor, fecha_inicio…" y no escribe nada. Si todo está limpio:
+  - **nuevo**: agrega la fila. Con póliza queda `pendiente`, sin póliza `no_aplica` (RN9);
+  - **actualización**: cambia solo lo distinto. Para `msg-003`: valor, fecha de fin y póliza `vigente → pendiente`, porque se amplió el plazo (RN9);
+  - **duplicado o rechazado**: no toca el maestro, solo marca el mensaje.
+- **Dónde escribe** (`dominio/maestro.py`):
+  - la copia `out/sharepoint/maestro-contratos.csv`; `datos/` nunca se toca;
+  - el documento, en `Contratos/2026/industrias-delta/CT-2026-015.txt`. El otrosí queda al lado del contrato, `CT-2026-011_otrosi-1.txt`, sin reemplazarlo;
+  - una línea por mensaje en `historial.jsonl`, con qué cambió y qué campos confirmó la analista;
+  - el mensaje, en `procesados.json`.
+
+  Todo se escribe en un archivo temporal que luego reemplaza al anterior: si algo falla a mitad, el archivo anterior queda intacto.
+- **Registrar dos veces** responde "ya_procesado" y no cambia nada.
+- **Volver a extraer** un mensaje conserva lo que ya confirmó la analista y lo avisa.
+- **Resultado con los ejemplos:**
+  - `msg-001` y `msg-002` se agregan al maestro;
+  - `msg-003` actualiza el CT-2026-011;
+  - `msg-004` y `msg-005` solo quedan marcados;
+  - `msg-006` se bloquea. La analista acepta el valor 0, el inicio y la póliza, y corrige el fin a 2027-08-31; entonces se registra como CM-2026-03.
+
+  360 pruebas.
 
 ### Paso 9 · Alertas y consulta del maestro
 **Objetivo:** anticipar los riesgos y responder preguntas sobre el maestro.
@@ -354,6 +376,28 @@ Para cambiar una regla: se edita el archivo y se corre `uv run python scripts/va
 - **Qué va a revisión** (RN5): los campos dudosos de la extracción, y los conflictos con el maestro (el mismo contrato con otro NIT o país, o con otro número).
 - **Con qué maestro compara:** la copia de trabajo de `out/sharepoint/` si ya existe; si no, el de `datos/`. Si el maestro tiene filas dañadas, se detiene: saltarse una fila haría pasar un contrato existente por nuevo.
 
+**Confirmar y registrar (Paso 8).** El orden de un mensaje es: extraer → validar → (confirmar cada campo dudoso) → registrar.
+
+| Clasificación | Qué hace `contratos_registrar` | En el historial |
+|---|---|---|
+| nuevo | agrega la fila y archiva `Contratos/<año>/<cliente>/<id>.<ext>` | `insertar`, con todas las columnas |
+| actualización | cambia solo lo distinto y archiva el documento al lado del contrato | `actualizar`, con antes y ahora |
+| duplicado | nada en el maestro | `sin_cambios` (y lo que quedó sin resolver) |
+| rechazado | nada en el maestro | `rechazar` |
+
+- **Se niega a registrar** un nuevo o una actualización que todavía tenga campos en revisión. Un duplicado o un rechazo no se bloquea, porque no escribe nada.
+- **El estado de la póliza** (RN9):
+  - un contrato nuevo con póliza → `pendiente`; sin póliza → `no_aplica`;
+  - en una actualización, si se amplía el plazo de un contrato con póliza, o si antes no la pedía y ahora sí → `pendiente`;
+  - si ya no la pide → `no_aplica`.
+- **Qué no cambia al actualizar:** el número, el cliente, el comercial, la ruta (sigue apuntando al contrato) y la fecha de registro. El cambio queda en el historial.
+- **El objeto** se guarda en una sola línea y con 200 caracteres como máximo. Si es más largo, se corta en una palabra completa y se avisa.
+- **Orden de escritura:**
+  1. el documento: si falla, el maestro no se toca;
+  2. el maestro;
+  3. el historial;
+  4. `procesados.json`.
+
 ## B4 · Estrategia de extracción y confianza
 **Se alimenta de:** Pasos 5 y 6.
 **Objetivo:** cómo se encuentran las partes, el valor, el plazo y la póliza; cómo se calcula la confianza; dónde entra el modelo y dónde no.
@@ -464,12 +508,12 @@ _por completar_
 | HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados | Que la analista diga "el de Distribuidora Caribe" y el agente lo encuentre en la lista: es comportamiento del agente (Pasos 12 y 13). |
 | HU-2 Extraer los datos | 5, 6 | ✅ Paso 6: `contratos_extraer` extrae los campos con confianza y método, maneja otrosíes y contratos marco, y guarda en `out/extracciones/` | Contratos en PDF (F4). Probar con contratos reales para ampliar los patrones (ciudades, formas de escribir fechas y cláusulas). |
 | HU-3 Validar y clasificar | 7 | ✅ Paso 7: `contratos_validar` clasifica con RN1 a RN5, busca primero por número y luego por NIT, devuelve los campos en revisión con su motivo, las diferencias y los avisos (RN9, RN10) | Ajustar el umbral de similitud con contratos reales. Con el tiempo, guardar en el maestro el objeto completo de los contratos viejos, para que la similitud también los reconozca. |
-| HU-4 Confirmar los campos dudosos | 8, 14 | ⬜ | |
-| HU-5 Registrar y archivar | 8 | ⬜ | |
+| HU-4 Confirmar los campos dudosos | 8, 14 | 🟨 Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior | El botón Aprobar en el servidor (Paso 14): hasta entonces la herramienta solo la llama el código. Quién confirmó será el usuario de la sesión, no "analista". |
+| HU-5 Registrar y archivar | 8 | ✅ Paso 8: `contratos_registrar` inserta, actualiza o solo marca; archiva el documento; deja historial y procesados; no duplica | Escribir en el SharePoint real en lugar de la copia (sección 14 del plan). |
 | HU-6 Alertar | 9 | ⬜ | |
 | HU-7 Consultar el maestro | 9 | ⬜ | |
 | HU-8 Manejo de errores | 3, 11, 13 | 🟨 Paso 3: ninguna herramienta lanza excepciones y los errores son claros | Errores del proveedor de LLM (11) y del ciclo (13). |
-| HU-9 Trazabilidad | 3, 8 | 🟨 Paso 3: `out/log.jsonl` sin datos personales | `historial.jsonl` y quién confirmó cada campo (8). |
+| HU-9 Trazabilidad | 3, 8 | ✅ Paso 3: `out/log.jsonl` sin datos personales. Paso 8: `historial.jsonl` con cada cambio y las confirmaciones guardadas en la extracción | Conservar el historial fuera del contenedor (Paso 20). |
 
 ## B15 · Decisiones y trade-offs
 **Se alimenta de:** todos los pasos.
@@ -506,6 +550,14 @@ _por completar_
 | D34 | Si cambia la póliza o la moneda pero no el valor ni las fechas, es actualización (no duplicado). | Seguir RN1 al pie de la letra (solo valor y fechas). | Así no se pierde un cambio real; RN2 dice "algún campo distinto". | 7 |
 | D35 | La clasificación **no se guarda**: registrar (Paso 8) la vuelve a calcular. | Guardar el resultado de validar. | Registrar nunca usa una clasificación vieja (el maestro pudo cambiar) ni una que venga del modelo. | 7 |
 | D36 | `contratos_validar` rechaza un mensaje sin contrato aunque no se haya extraído. | Exigir extraer antes. | La cotización no tiene nada que extraer; así el agente la cierra en un solo paso. | 7 |
+| D37 | Volver a extraer un mensaje **conserva** los campos que ya confirmó la analista, y lo avisa (aprobado). | Reemplazar la extracción entera. | Una extracción nueva borraría su trabajo en silencio. | 8 |
+| D38 | Un conflicto con el maestro (otro NIT, otro país, otro número) **se puede confirmar**; confirmado, ya no bloquea (aprobado). | Que solo se resuelva cambiando el maestro a mano. | La analista lo revisó y decidió seguir. El maestro no cambia el NIT ni el país por eso. | 8 |
+| D39 | Un duplicado con un conflicto **no se bloquea**: se marca y el conflicto queda en el historial (aprobado). | Bloquearlo hasta confirmar. | Un duplicado no escribe nada en el maestro; bloquearlo solo detendría el lote. | 8 |
+| D40 | Quién confirma es, por ahora, "analista" (`Contexto.usuario`); en el Paso 14, el usuario de la sesión (aprobado). | Pedir el nombre en cada confirmación. | El modelo podría escribir cualquier nombre; debe venir del servidor. | 8 |
+| D41 | Un objeto de más de 200 caracteres se **corta en una palabra completa** y se avisa (aprobado). | Rechazar el registro. | El límite es de la columna; el texto completo sigue en el documento archivado. | 8 |
+| D42 | Un documento que cambia un contrato que ya está se archiva **al lado**: `CT-2026-011_otrosi-1.txt`, o `<id>_<mensaje>.txt` si no es un otrosí numerado. Nunca se reemplaza un documento distinto. | Sobrescribir `<id>.<ext>`. | Se perdería el original (D6 del plan). | 8 |
+| D43 | El historial tiene una línea por **cada** mensaje registrado, también duplicados y rechazos, y agrega `fecha`, `documento`, `confirmados` y `revision_sin_resolver` a lo que pide el plan. | Una línea solo cuando cambia el maestro. | Así se puede reconstruir qué pasó con cada correo, no solo con cada fila. | 8 |
+| D44 | El momento del historial (`ts`) sale de un reloj inyectado en el contexto, igual que `hoy`. | Leer el reloj del equipo directamente. | Las pruebas y la demo lo fijan y el historial sale siempre igual. | 8 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -525,6 +577,10 @@ _por completar_
 - *(Paso 6)* El año de un `AUTO-<año>-<secuencia>` es el del inicio del contrato; si no hay inicio, el de la firma; si tampoco, el de hoy.
 - *(Paso 7)* Un mismo cliente no tiene dos contratos distintos con exactamente el mismo valor, inicio y fin. Por eso esa coincidencia basta para decir que es el mismo contrato.
 - *(Paso 7)* Un dato que no se encontró en el documento no es "igual" ni "distinto" al del maestro: no se compara y no cambia nada (ya está en revisión por su confianza 0).
+- *(Paso 8)* Al actualizar una fila no cambia su `fecha_registro`: es el día en que se registró el contrato; el cambio queda en el historial.
+- *(Paso 8)* Si la analista confirma el valor 0 de un contrato por demanda, sigue siendo "por demanda". Si da otro valor, deja de serlo.
+- *(Paso 8)* El documento archivado conserva la extensión del adjunto (`.txt` en los ejemplos), aunque las filas viejas del maestro apunten a `.pdf`.
+- *(Paso 8)* Para decir "no requiere ninguna póliza", la analista corrige `tipo_poliza` con un valor vacío.
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -544,6 +600,7 @@ _por completar_
 | 5 | Claude Code | `config/reglas.yaml`, carga y validación, preguntas con las reglas (país, moneda, carpeta del cliente) y pruebas. | Dejar los mensajes de error en `lectura.py`: habría creado una dependencia circular con `reglas.py`; se movieron a `validacion.py`. |
 | 6 | Claude Code | Fechas, cifras, partes, pólizas, extractor, `contratos_extraer`, escritura segura y pruebas *golden* de los 6 mensajes. | Un cálculo del fin del plazo que daba el 27 de febrero para un inicio el 31 de enero; se corrigió con una prueba. Un patrón del número del contrato con dos grupos casi iguales; se simplificó. |
 | 7 | Claude Code | Medición de la similitud con los datos reales (que mostró el problema de RN2), clasificación, `contratos_validar` y pruebas por regla. | Una medida de similitud (WRatio) que daba 0.86 en todos los casos, iguales o distintos: no servía para distinguir. Comparar el objeto y el nombre para decir "cambió": todo habría sido actualización. |
+| 8 | Claude Code | Confirmación de campos, registro en la copia del maestro, archivo, historial, `procesados.json` y pruebas de punta a punta con los 6 mensajes. | Unas validaciones de fechas y de país escritas de forma enredada; se simplificaron antes de probar. Una prueba que esperaba "mayor o igual a 0" para "-5": el valor ya se rechaza antes por no tener forma de número sin signo. |
 
 ---
 
