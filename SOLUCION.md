@@ -24,7 +24,7 @@
 | 7 | Validación y clasificación | F1 | ✅ |
 | 8 | Confirmación de campos, registro y archivo | F1 | ✅ |
 | 9 | Alertas y consulta del maestro | F1 | ✅ |
-| 10 | Demostración sin modelo y pruebas *golden* | F1 | ⬜ |
+| 10 | Demostración sin modelo y pruebas *golden* | F1 | ✅ |
 | 11 | Adaptador del modelo de lenguaje | F2 | ⬜ |
 | 12 | System prompt y base de conocimiento | F2 | ⬜ |
 | 13 | Ciclo del agente | F2 | ⬜ |
@@ -188,13 +188,20 @@
   - Devuelve como máximo 50 filas y avisa si hay más.
   - Solo lee.
 - **Las dos herramientas usan la copia de trabajo del maestro**, así que ven lo registrado en la sesión.
-- **Prueba *golden*:** el `alertas.md` completo se compara, carácter por carácter, con el guardado en `tests/golden/alertas_esperado.md`. 399 pruebas.
+- **Prueba *golden*:** el `alertas.md` completo se compara, carácter por carácter, con el guardado en `tests/golden/demo/alertas.md` (desde el Paso 10, junto a los demás archivos esperados). 399 pruebas.
 
 ### Paso 10 · Demostración sin modelo y pruebas *golden*
 **Objetivo:** probar que el núcleo funciona completo sin el modelo y que siempre da lo mismo.
 **Hecho cuando:** `scripts/demo.py` limpia `out/`, procesa los 6 mensajes en orden e imprime por mensaje la clasificación, los campos en revisión y la acción. En la primera pasada `msg-006` queda **sin registrar**; después la demo confirma sus campos como lo haría la analista y lo registra. Termina con las alertas. Corre sin clave, con fecha fija, y está en el CI. Las pruebas *golden* comparan el maestro final, el historial y `alertas.md` con lo guardado en `tests/golden/`.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el núcleo completo ya funciona **sin el modelo y sin la clave**. Un comando procesa los 6 mensajes como lo haría el agente, muestra cada herramienta que llama y siempre deja exactamente los mismos archivos.
+- **La demo** (`scripts/demo.py`): `uv run python scripts/demo.py` imprime, por mensaje, cada llamada con su resultado. Por ejemplo, "→ contratos_registrar(mensaje_id=msg-006) ✗ requiere revisión: valor, fecha_inicio…". Luego muestra la confirmación de la analista, el registro de msg-006 y las alertas. Termina con una tabla por mensaje.
+- **Usa las mismas herramientas que usará el agente**, llamadas por el mismo registro. Lo que se ve en la demo es lo que verá el modelo.
+- **La secuencia está escrita una sola vez** (`registro_contratos/demostracion.py`): el orden de las herramientas y lo que decide la analista sobre msg-006 (acepta el valor 0, el inicio y la póliza; corrige el fin a 2027-08-31). La usan la demo y las pruebas.
+- **Solo usa `out/demo/`**: la borra al empezar y no toca el resto de `out/`. La fecha (2026-09-03) y la hora del historial están fijas; `--hoy` cambia la fecha.
+- **Pruebas *golden*** (`tests/golden/test_demo.py`): el maestro final, el historial, `procesados.json`, `alertas.md` y la lista de documentos archivados deben ser idénticos a los de `tests/golden/demo/`. También se prueba el orden exacto de las 24 llamadas.
+- **En el CI:** la demo corre en cada cambio; si algo falla sin esperarse, el CI queda en rojo. 406 pruebas.
 
 ## Fase F2 · Agente y chat
 
@@ -469,7 +476,18 @@ Ejemplo, el contrato marco de `msg-006`:
 ## B5 · Calidad y pruebas
 **Se alimenta de:** Pasos 10 y 18.
 **Objetivo:** qué se prueba, cómo correrlo y qué dicen las evaluaciones.
-_por completar_
+
+*Paso 10:* `uv run pytest` corre 406 pruebas en unos 5 segundos, sin clave y sin red.
+
+| Tipo | Dónde | Qué prueba |
+|---|---|---|
+| Unitarias | `tests/unit/` | Cada regla por separado: lectura, reglas, extracción por piezas, clasificación (RN1–RN5, RN9), confirmación, maestro, alertas y consulta. También las herramientas con los 6 mensajes reales. |
+| *Golden* de extracción | `tests/golden/test_extraccion_ejemplos.py` | Lo que se extrae de cada mensaje, campo por campo. |
+| *Golden* de la demo | `tests/golden/test_demo.py` | El buzón completo sin modelo: el maestro final, el historial, `procesados.json`, `alertas.md` y los documentos archivados deben ser **idénticos** a los de `tests/golden/demo/`. También el orden de las herramientas. |
+
+- **Si un cambio a propósito modifica el resultado:** se corre `uv run python scripts/demo.py`, se revisa `out/demo/` a mano y solo entonces se copian los archivos nuevos a `tests/golden/demo/`.
+- **En el CI** corren ruff, mypy, pytest, `validar_datos.py` y `demo.py`. Si cualquiera falla, el CI queda en rojo.
+- **Las evaluaciones con el modelo real** llegan en el Paso 18.
 
 ## B6 · Elección del modelo y costo
 **Se alimenta de:** Pasos 11 y 19.
@@ -517,6 +535,18 @@ uv run python scripts/validar_datos.py   # revisa datos/ y config/reglas.yaml: e
 ```
 
 Variables (copiar `.env.example` como `.env`): `ANTHROPIC_API_KEY` (opcional; sin ella el núcleo funciona), `LLM_MODELO` (por defecto `claude-haiku-5-5`) y `LLM_ESFUERZO` (se define en el Paso 11).
+
+*Paso 10 · La demo sin modelo:*
+
+```powershell
+uv run python scripts/demo.py                    # los 6 mensajes, con hoy = 2026-09-03
+uv run python scripts/demo.py --hoy 2026-10-01   # con otra fecha de referencia
+```
+
+- No necesita la clave ni gasta dinero.
+- Borra y usa **solo** `out/demo/`; el resto de `out/` no se toca.
+- Muestra cada herramienta que llama, en orden, con su resultado. Al final, una tabla por mensaje y el resumen de las alertas. El reporte completo queda en `out/demo/alertas.md`.
+- Termina con código 1 si algo falló sin esperarse.
 
 ## B12 · Módulo reutilizable
 **Se alimenta de:** Paso 21.
@@ -593,6 +623,11 @@ _por completar_
 | D48 | La consulta devuelve **máximo 50 filas** y avisa cuántas faltan (aprobado). | Devolver todo. | Con un maestro grande, mandar todo al modelo gasta tokens y no ayuda a responder. | 9 |
 | D49 | Un contrato sale en **todas las secciones que le aplican** (aprobado). | Ponerlo solo en la sección más grave. | Vencer pronto y no tener póliza son riesgos distintos, con acciones distintas. | 9 |
 | D50 | La redacción del reporte está en una plantilla Jinja2; los cálculos, en código. | Armar el texto con f-strings en el código. | Se puede mejorar el texto sin tocar las reglas, y las reglas se prueban sin mirar el texto. | 9 |
+| D51 | La demo usa y limpia **solo `out/demo/`** (aprobado; cambio menor frente al plan, que dice "limpia `out/`"). | Borrar todo `out/`. | Ahí quedará el trabajo de las sesiones reales; borrarlo sin aviso sería perderlo. | 10 |
+| D52 | La secuencia de la demo vive en un módulo del paquete (`demostracion.py`), que usan la demo y las pruebas (aprobado). | Escribirla en el script y repetirla en las pruebas. | Si cambia el orden, cambia en un solo lugar y las pruebas prueban lo mismo que se muestra. | 10 |
+| D53 | Salida de texto simple, con UTF-8 forzado (aprobado). | Colores o una librería de tablas. | Se lee igual en PowerShell, en el CI y en un archivo, sin dependencias. | 10 |
+| D54 | Los archivos esperados se actualizan **a mano**, después de revisar `out/demo/` (aprobado). | Una opción para regenerarlos solos. | Con una opción automática es muy fácil aceptar un error sin mirarlo. | 10 |
+| D55 | Lo que muestra la demo de cada llamada es la misma frase del log. | Imprimir el resultado completo de la herramienta. | La frase del log ya es corta y no trae valores del contrato ni nombres; así la demo enseña lo mismo que queda registrado. | 10 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -619,6 +654,7 @@ _por completar_
 - *(Paso 9)* Un contrato que vence hoy todavía no está vencido: sale en "vencen pronto" con 0 días.
 - *(Paso 9)* Una póliza `vencida` también es una póliza pendiente: el contrato la requiere y no está vigente.
 - *(Paso 9)* "Vence antes de" no incluye ese día: `vence_antes_de = 2026-09-30` no trae un contrato que vence el 30 de septiembre.
+- *(Paso 10)* En la demo, la hora del historial es el mediodía (UTC) de la fecha de referencia. Es una hora fija para que el resultado sea siempre igual; en el chat será la hora real.
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -640,6 +676,7 @@ _por completar_
 | 7 | Claude Code | Medición de la similitud con los datos reales (que mostró el problema de RN2), clasificación, `contratos_validar` y pruebas por regla. | Una medida de similitud (WRatio) que daba 0.86 en todos los casos, iguales o distintos: no servía para distinguir. Comparar el objeto y el nombre para decir "cambió": todo habría sido actualización. |
 | 8 | Claude Code | Confirmación de campos, registro en la copia del maestro, archivo, historial, `procesados.json` y pruebas de punta a punta con los 6 mensajes. | Unas validaciones de fechas y de país escritas de forma enredada; se simplificaron antes de probar. Una prueba que esperaba "mayor o igual a 0" para "-5": el valor ya se rechaza antes por no tener forma de número sin signo. |
 | 9 | Claude Code | Reglas de las alertas, plantilla Jinja2, consulta del maestro, prueba *golden* del reporte y una pieza de prueba común que procesa los 6 mensajes. | Buscar el cliente solo sin tildes: "Industrias Delta SAS" no encontraba "S.A.S."; se quitaron también los puntos. Un comentario que decía "8 herramientas" cuando el plan tiene 7. |
+| 10 | Claude Code | `demostracion.py`, `scripts/demo.py`, archivos esperados de la demo, pruebas *golden* y el paso del CI. | Un import a una constante que no existía (la raíz del proyecto está en `config.py`). Espacios de más al final de la tabla de la terminal. |
 
 ---
 

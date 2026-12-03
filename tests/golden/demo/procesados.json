@@ -1,0 +1,32 @@
+{
+  "msg-001": {
+    "clasificacion": "nuevo",
+    "fecha": "2026-09-03",
+    "id_contrato": "CT-2026-015"
+  },
+  "msg-002": {
+    "clasificacion": "nuevo",
+    "fecha": "2026-09-03",
+    "id_contrato": "CT-2026-016"
+  },
+  "msg-003": {
+    "clasificacion": "actualizacion",
+    "fecha": "2026-09-03",
+    "id_contrato": "CT-2026-011"
+  },
+  "msg-004": {
+    "clasificacion": "duplicado",
+    "fecha": "2026-09-03",
+    "id_contrato": "CT-2026-012"
+  },
+  "msg-005": {
+    "clasificacion": "rechazado",
+    "fecha": "2026-09-03",
+    "id_contrato": null
+  },
+  "msg-006": {
+    "clasificacion": "nuevo",
+    "fecha": "2026-09-03",
+    "id_contrato": "CM-2026-03"
+  }
+}
