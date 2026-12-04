@@ -25,7 +25,7 @@
 | 8 | Confirmación de campos, registro y archivo | F1 | ✅ |
 | 9 | Alertas y consulta del maestro | F1 | ✅ |
 | 10 | Demostración sin modelo y pruebas *golden* | F1 | ✅ |
-| 11 | Adaptador del modelo de lenguaje | F2 | ⬜ |
+| 11 | Adaptador del modelo de lenguaje | F2 | ✅ |
 | 12 | System prompt y base de conocimiento | F2 | ⬜ |
 | 13 | Ciclo del agente | F2 | ⬜ |
 | 14 | Confirmación humana en el servidor | F2 | ⬜ |
@@ -207,9 +207,25 @@
 
 ### Paso 11 · Adaptador del modelo de lenguaje
 **Objetivo:** hablar con Claude detrás de una interfaz propia, para poder cambiar de proveedor sin tocar el ciclo.
-**Hecho cuando:** existe el `Protocol` `AdaptadorLLM` (`enviar(mensajes, herramientas) → respuesta`) con tipos propios, la implementación con el SDK de Anthropic (esfuerzo, caché, reintentos y errores traducidos al español) y un modelo falso de guion para las pruebas. `scripts/probar_modelo.py` hace una llamada real y muestra qué herramienta pide el modelo.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Hecho cuando:** existe el `Protocol` `AdaptadorLLM` (`enviar(sistema, mensajes, herramientas) → respuesta`, D56) con tipos propios, la implementación con el SDK de Anthropic (esfuerzo, caché, reintentos y errores traducidos al español) y un modelo falso de guion para las pruebas. `scripts/probar_modelo.py` hace una llamada real y muestra qué herramienta pide el modelo.
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente ya puede hablar con Claude a través de una pieza propia que se puede cambiar. En la primera llamada real, a la pregunta "¿Qué mensajes hay pendientes en el buzón?" el modelo pidió la herramienta correcta, `contratos_leer_buzon`, por unos US$0,00005.
+- **Nuestros tipos** (`agente/llm/tipos.py`): una conversación es una lista de mensajes. Cada mensaje trae bloques de texto, pedidos de herramientas, resultados, o un bloque "opaco".
+  - El bloque opaco guarda algo del proveedor que no se toca y se devuelve igual. Por ejemplo, el razonamiento interno de Claude: la API exige recibirlo sin cambios en la siguiente llamada.
+  - Los mensajes no se pueden modificar: el historial solo crece.
+- **El enchufe** (`agente/llm/adaptador.py`): todo modelo cumple `enviar(sistema, mensajes, herramientas) → Respuesta`. Así el ciclo del Paso 13 no sabe si habla con Claude o con el modelo falso. `definiciones_de(REGISTRO)` le presenta al modelo las 7 herramientas, siempre en el mismo orden.
+- **El adaptador real** (`agente/llm/proveedor_anthropic.py`, SDK `anthropic`):
+  - pide la caché automática, así la parte repetida (herramientas y prompt) se cobra mucho más barata;
+  - aplica el esfuerzo de `LLM_ESFUERZO`;
+  - deja los reintentos al SDK.
+  - Cada error llega en español y dice si vale la pena reintentar. Por ejemplo, un modelo mal escrito: "El modelo «…» no existe… Revise LLM_MODELO en el archivo .env".
+- **El modelo falso** (`agente/llm/falso.py`) responde según un guion, gratis y sin internet. Por ejemplo: primero "pide `contratos_leer_buzon`" y después "Hay 6 mensajes". Las pruebas del ciclo lo usarán.
+- **La prueba real** (`scripts/probar_modelo.py`): muestra qué herramientas pidió el modelo y en qué orden, los tokens (también los de caché) y el costo aproximado.
+  - No ejecuta ninguna herramienta.
+  - No manda datos de contratos.
+  - No imprime la clave: solo dice si está.
+- **Pruebas sin gastar:** el adaptador real se prueba con el cliente verdadero del SDK, pero con una "API falsa" que no sale a internet. Se revisa lo que se enviaría, que el razonamiento vuelva idéntico y la traducción de 13 tipos de error. 458 pruebas.
 
 ### Paso 12 · System prompt y base de conocimiento
 **Objetivo:** separar el **comportamiento** (prompt) del **conocimiento** del proceso.
@@ -346,6 +362,21 @@ respuesta: "listo + datos" o "no se pudo + motivo"
 ```
 
 Cada herramienta recibe un `Contexto`: en qué carpetas puede trabajar, qué día es "hoy" y qué conversación la llamó.
+
+*Paso 11:* el **enchufe del modelo**. El agente habla con el modelo solo por esta pieza, con tipos propios:
+
+```
+ciclo del agente (Paso 13)
+      │ enviar(sistema, mensajes, herramientas)
+      ▼
+AdaptadorLLM (agente/llm/adaptador.py)
+      ├── ProveedorAnthropic ──▶ API de Claude   (real: con clave, gasta)
+      └── ModeloFalso        ──▶ guion fijo     (pruebas: gratis, sin red)
+      ▼
+Respuesta: texto · herramientas pedidas · motivo de fin · tokens usados
+```
+
+Cambiar de proveedor es escribir otro adaptador; el ciclo, las herramientas y el dominio no cambian.
 
 ## B3 · Núcleo determinista: buzón, clasificación, registro y alertas
 **Se alimenta de:** Pasos 4, 5, 7, 8 y 9.
@@ -492,7 +523,14 @@ Ejemplo, el contrato marco de `msg-006`:
 ## B6 · Elección del modelo y costo
 **Se alimenta de:** Pasos 11 y 19.
 **Objetivo:** proveedor, modelo, por qué, y costo estimado por mensaje procesado.
-_por completar_
+
+*Paso 11:*
+- **Proveedor y modelo:** Anthropic, con `claude-haiku-5-5` por defecto. Es el económico (US$0,10 por millón de tokens de entrada y US$0,50 de salida). Se cambia con `LLM_MODELO` sin tocar el código.
+- **Por qué alcanza un modelo económico:** el modelo solo decide qué herramienta llamar y conversa. Extraer, clasificar y registrar lo hace el código.
+- **Esfuerzo:** `LLM_ESFUERZO` (`low` a `max`). Vacío = el del proveedor (`medium` en Haiku). Se ajustará con las evaluaciones del Paso 18.
+- **Caché:** las definiciones de las herramientas y el prompt se repiten en cada llamada, así que se guardan en caché y después se cobran a una décima parte. En la primera prueba real se leyeron 2.992 tokens de la caché y solo 4 se cobraron como entrada normal.
+- **Costo medido:** una llamada que pide una herramienta costó unos **US$0,00005**. El costo por mensaje procesado se mide con el ciclo completo (Pasos 13 y 18).
+- **Reintentos:** los hace el SDK (2, solo cuando sirve: límite, sobrecarga, red), para no gastar llamadas de más.
 
 ## B7 · Ciclo del agente y confirmación humana
 **Se alimenta de:** Pasos 12, 13 y 14.
@@ -534,7 +572,7 @@ uv run python scripts/regenerar_html.py  # tras editar un .md de documentación
 uv run python scripts/validar_datos.py   # revisa datos/ y config/reglas.yaml: errores y sugerencias
 ```
 
-Variables (copiar `.env.example` como `.env`): `ANTHROPIC_API_KEY` (opcional; sin ella el núcleo funciona), `LLM_MODELO` (por defecto `claude-haiku-5-5`) y `LLM_ESFUERZO` (se define en el Paso 11).
+Variables (copiar `.env.example` como `.env`): `ANTHROPIC_API_KEY` (opcional; sin ella el núcleo funciona), `LLM_MODELO` (por defecto `claude-haiku-5-5`) y `LLM_ESFUERZO` (`low`, `medium`, `high`, `xhigh` o `max`; vacío = el del proveedor). Con la clave, `uv run python scripts/probar_modelo.py` hace una llamada real de prueba (gasta muy poco).
 
 *Paso 10 · La demo sin modelo:*
 
@@ -571,7 +609,7 @@ _por completar_
 | HU-5 Registrar y archivar | 8 | ✅ Paso 8: `contratos_registrar` inserta, actualiza o solo marca; archiva el documento; deja historial y procesados; no duplica | Escribir en el SharePoint real en lugar de la copia (sección 14 del plan). |
 | HU-6 Alertar | 9 | ✅ Paso 9: `contratos_alertas` escribe `out/alertas.md` con 5 secciones (vencen, pólizas pendientes, registrados desde el corte, vencidos, sin comercial), con `hoy` inyectable y prueba *golden* | Que la gerencia confirme el umbral de 60 días (pregunta 18.3, n.º 5). Enviar el reporte por correo cada semana (C4). |
 | HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas | Que el agente traduzca una pregunta en lenguaje natural a estos filtros (Pasos 12 y 13). |
-| HU-8 Manejo de errores | 3, 11, 13 | 🟨 Paso 3: ninguna herramienta lanza excepciones y los errores son claros | Errores del proveedor de LLM (11) y del ciclo (13). |
+| HU-8 Manejo de errores | 3, 11, 13 | 🟨 Paso 3: ninguna herramienta lanza excepciones y los errores son claros. Paso 11: cada error del modelo llega en español y dice si conviene reintentar | Que el ciclo (13) atrape esos errores sin cerrar la sesión y se los muestre a la analista. |
 | HU-9 Trazabilidad | 3, 8 | ✅ Paso 3: `out/log.jsonl` sin datos personales. Paso 8: `historial.jsonl` con cada cambio y las confirmaciones guardadas en la extracción | Conservar el historial fuera del contenedor (Paso 20). |
 
 ## B15 · Decisiones y trade-offs
@@ -628,6 +666,13 @@ _por completar_
 | D53 | Salida de texto simple, con UTF-8 forzado (aprobado). | Colores o una librería de tablas. | Se lee igual en PowerShell, en el CI y en un archivo, sin dependencias. | 10 |
 | D54 | Los archivos esperados se actualizan **a mano**, después de revisar `out/demo/` (aprobado). | Una opción para regenerarlos solos. | Con una opción automática es muy fácil aceptar un error sin mirarlo. | 10 |
 | D55 | Lo que muestra la demo de cada llamada es la misma frase del log. | Imprimir el resultado completo de la herramienta. | La frase del log ya es corta y no trae valores del contrato ni nombres; así la demo enseña lo mismo que queda registrado. | 10 |
+| D56 | `enviar` recibe también el `sistema` (el prompt): `enviar(sistema, mensajes, herramientas)` (aprobado; cambio menor frente al plan). | Meter el prompt como primer mensaje. | El prompt es igual en todas las llamadas: aparte se guarda en caché y no se mezcla con la conversación. | 11 |
+| D57 | Lo que el proveedor devuelve y no entendemos (el razonamiento interno) se guarda como **bloque opaco** y se reenvía idéntico; el historial solo crece (aprobado). | Descartar esos bloques o editar el historial. | La API rechaza la llamada si ese bloque cambia o falta. | 11 |
+| D58 | El esfuerzo se configura con `LLM_ESFUERZO` y se valida al arrancar; vacío = el del proveedor (aprobado). | Fijarlo en el código. | Se ajusta con las evaluaciones sin tocar el código, y un valor mal escrito se ve de inmediato. | 11 |
+| D59 | Caché automática del prefijo repetido, con las herramientas siempre en el mismo orden (aprobado). | Marcar a mano cada parte a guardar. | Es lo más simple y cubre herramientas, prompt y conversación. | 11 |
+| D60 | Los reintentos los hace el SDK (2, solo cuando sirve); no hay bucle propio (aprobado). | Un bucle de reintentos en el adaptador. | Un bucle propio encima del del SDK multiplicaría las llamadas y el gasto. | 11 |
+| D61 | Una falla del modelo es un `ErrorLLM` en español con `reintentable` y `causa`, decidido por la clase del error y nunca por su texto (aprobado). | Devolver el mensaje del proveedor tal cual. | El texto del proveedor está en inglés y puede cambiar; la analista necesita saber qué hacer. | 11 |
+| D62 | Las herramientas se ofrecen **sin modo `strict`** (aprobado). | Activarlo para que el modelo nunca mande argumentos inválidos. | Restringe opciones que usan los esquemas (`pattern`, `maxLength`) y Pydantic ya valida: un argumento malo vuelve al modelo como error y lo corrige. | 11 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -655,6 +700,8 @@ _por completar_
 - *(Paso 9)* Una póliza `vencida` también es una póliza pendiente: el contrato la requiere y no está vigente.
 - *(Paso 9)* "Vence antes de" no incluye ese día: `vence_antes_de = 2026-09-30` no trae un contrato que vence el 30 de septiembre.
 - *(Paso 10)* En la demo, la hora del historial es el mediodía (UTC) de la fecha de referencia. Es una hora fija para que el resultado sea siempre igual; en el chat será la hora real.
+- *(Paso 11)* El costo que muestra `probar_modelo.py` usa la tarifa pública de `claude-haiku-5-5` para conversaciones de menos de 100 mil tokens. Es aproximado: el valor exacto es el de la factura del proveedor.
+- *(Paso 11)* La clave va solo en `.env`. Si falta, el agente no arranca y lo dice; la demo sigue funcionando sin ella.
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -677,6 +724,7 @@ _por completar_
 | 8 | Claude Code | Confirmación de campos, registro en la copia del maestro, archivo, historial, `procesados.json` y pruebas de punta a punta con los 6 mensajes. | Unas validaciones de fechas y de país escritas de forma enredada; se simplificaron antes de probar. Una prueba que esperaba "mayor o igual a 0" para "-5": el valor ya se rechaza antes por no tener forma de número sin signo. |
 | 9 | Claude Code | Reglas de las alertas, plantilla Jinja2, consulta del maestro, prueba *golden* del reporte y una pieza de prueba común que procesa los 6 mensajes. | Buscar el cliente solo sin tildes: "Industrias Delta SAS" no encontraba "S.A.S."; se quitaron también los puntos. Un comentario que decía "8 herramientas" cuando el plan tiene 7. |
 | 10 | Claude Code | `demostracion.py`, `scripts/demo.py`, archivos esperados de la demo, pruebas *golden* y el paso del CI. | Un import a una constante que no existía (la raíz del proyecto está en `config.py`). Espacios de más al final de la tabla de la terminal. |
+| 11 | Claude Code | Consulta de la documentación actual del SDK, adaptador, modelo falso, pruebas con una API falsa y `probar_modelo.py`. | Aceptar que el SDK busque la clave por su cuenta (variable de entorno o inicio de sesión): la regla del proyecto es que la clave vive solo en `.env`. Una prueba que mandaba un prompt y luego esperaba que no se hubiera enviado. Leer el id de la solicitud sin protección: solo existe en respuestas que vienen de la red. |
 
 ---
 

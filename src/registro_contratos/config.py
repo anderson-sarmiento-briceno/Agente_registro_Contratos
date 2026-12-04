@@ -5,6 +5,7 @@ algo está mal escrito, en vez de fallar más tarde en medio de un proceso.
 """
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -16,6 +17,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
 
 MODELO_POR_DEFECTO = "claude-haiku-5-5"  # el económico, como dice el plan
+
+# Cuánto "piensa" el modelo antes de responder (D58). Más esfuerzo = mejores decisiones
+# en tareas difíciles, pero más tokens (más costo y más espera). Son los valores que
+# acepta la API de Anthropic; cualquier otro se rechaza al arrancar.
+Esfuerzo = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 class Configuracion(BaseSettings):
@@ -32,8 +38,9 @@ class Configuracion(BaseSettings):
     # Es opcional porque el núcleo funciona sin modelo (principio 9).
     anthropic_api_key: SecretStr | None = None
     llm_modelo: str = MODELO_POR_DEFECTO
-    # El esfuerzo del modelo se define y valida en el Paso 11. Vacío = el del proveedor.
-    llm_esfuerzo: str | None = None
+    # Vacío = el esfuerzo por defecto del proveedor (en claude-haiku-5-5 es "medium").
+    # Un valor mal escrito (por ejemplo "alto") da un error claro al arrancar.
+    llm_esfuerzo: Esfuerzo | None = None
 
     @field_validator("anthropic_api_key", "llm_esfuerzo", mode="before")
     @classmethod

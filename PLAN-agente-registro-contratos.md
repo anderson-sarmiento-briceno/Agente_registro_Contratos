@@ -339,7 +339,7 @@ registro-contratos/
 │   │   ├── guardarrailes.py       # verificación de valores en la respuesta
 │   │   ├── instrucciones.py       # carga prompt.md + knowledge/
 │   │   └── llm/
-│   │       ├── adaptador.py       # Protocol: enviar(mensajes, herramientas) → Respuesta
+│   │       ├── adaptador.py       # Protocol: enviar(sistema, mensajes, herramientas) → Respuesta
 │   │       ├── proveedor_anthropic.py
 │   │       └── falso.py           # modelo de guion para las pruebas
 │   ├── api/
