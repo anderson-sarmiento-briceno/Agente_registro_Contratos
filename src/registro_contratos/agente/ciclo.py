@@ -25,6 +25,10 @@ Lo que el ciclo garantiza:
 - Cada pedido de herramienta del historial tiene su resultado, aunque no se haya ejecutado:
   si no, la siguiente llamada a la API sería rechazada.
 - Cada llamada al modelo deja una línea en el log, sin el contenido de la conversación (D73).
+- Guardarraíles (Paso 15, guardarrailes.py): un resultado con texto externo que parece
+  una orden le llega al modelo con un `aviso_de_seguridad` (D87), y la respuesta final se
+  muestra sin los correos, números largos ni números de contrato que no salieron de la
+  sesión (D84 a D86).
 
 El ciclo no sabe de contratos: la lógica de negocio vive en las herramientas.
 """
@@ -33,6 +37,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from registro_contratos.agente.guardarrailes import (
+    buscar_ordenes,
+    marcar_resultado,
+    revisar_respuesta,
+)
 from registro_contratos.agente.instrucciones import Instrucciones
 from registro_contratos.agente.llm.adaptador import AdaptadorLLM, definiciones_de
 from registro_contratos.agente.llm.tipos import (
@@ -41,6 +50,7 @@ from registro_contratos.agente.llm.tipos import (
     Mensaje,
     Respuesta,
     ResultadoHerramienta,
+    Texto,
     Uso,
 )
 from registro_contratos.agente.sesion import ConfirmacionPendiente, Sesion
@@ -48,6 +58,7 @@ from registro_contratos.config import Configuracion
 from registro_contratos.herramientas.base import REGISTRO, Herramienta, Registro, Resultado
 from registro_contratos.herramientas.contexto import Contexto
 from registro_contratos.observabilidad import (
+    registrar_guardarrail,
     registrar_llamada,
     registrar_llamada_modelo,
     ultimo_resumen,
@@ -164,19 +175,24 @@ class LlamadaRealizada:
     argumentos: Mapping[str, object]
     estado: EstadoLlamada
     resumen: str
+    # True si el resultado traía texto externo que parece una orden (D87): la tabla lo
+    # marca con ⚠ y el modelo recibió el aviso de seguridad.
+    parece_orden: bool = False
 
 
 @dataclass(frozen=True)
 class Turno:
     """El resultado de un turno: lo que se le muestra a la analista."""
 
-    texto: str
+    texto: str  # ya revisado por el guardarraíl de valores (D84)
     motivo: MotivoTurno
     llamadas: list[LlamadaRealizada] = field(default_factory=list)
     uso: Uso = field(default_factory=Uso)  # tokens de ESTE turno
     # Las tarjetas abiertas al terminar el turno: lo que el front muestra con los botones
     # Aprobar y Rechazar (y el chat de la terminal, como preguntas).
     pendientes: tuple[ConfirmacionPendiente, ...] = ()
+    # Notas de los guardarraíles para la analista, por ejemplo "⚠ Se ocultaron datos…".
+    avisos: tuple[str, ...] = ()
 
 
 class Agente:
@@ -265,9 +281,14 @@ class Agente:
                     pass  # el proveedor pausó el turno: se continúa reenviando
                 case "tope_tokens":
                     self._cerrar_sin_ejecutar(respuesta, sesion, llamadas)
-                    texto_final = _unir(respuesta.texto, MENSAJE_CORTADA)
+                    texto, avisos = self._revisar(sesion, respuesta.texto)
                     return self._turno(
-                        sesion, texto_final, "respuesta_cortada", llamadas, uso_turno
+                        sesion,
+                        _unir(texto, MENSAJE_CORTADA),
+                        "respuesta_cortada",
+                        llamadas,
+                        uso_turno,
+                        avisos,
                     )
                 case "rechazo":
                     self._cerrar_sin_ejecutar(respuesta, sesion, llamadas)
@@ -279,7 +300,10 @@ class Agente:
                     )
                 case _:  # "fin" (o "herramientas" sin ninguna pedida): el modelo respondió
                     self._cerrar_sin_ejecutar(respuesta, sesion, llamadas)
-                    return self._turno(sesion, respuesta.texto, "respondio", llamadas, uso_turno)
+                    texto, avisos = self._revisar(sesion, respuesta.texto)
+                    return self._turno(
+                        sesion, texto, "respondio", llamadas, uso_turno, avisos
+                    )
 
         mensaje = MENSAJE_TOPE_ITERACIONES.format(
             tope=self._topes.iteraciones, llamadas=len(llamadas)
@@ -293,9 +317,40 @@ class Agente:
         motivo: MotivoTurno,
         llamadas: list[LlamadaRealizada],
         uso: Uso,
+        avisos: tuple[str, ...] = (),
     ) -> Turno:
         """Arma el turno con las tarjetas que siguen abiertas en la sesión."""
-        return Turno(texto, motivo, llamadas, uso, sesion.pendientes)
+        return Turno(texto, motivo, llamadas, uso, sesion.pendientes, avisos)
+
+    # --- Guardarraíl de valores (D84 a D86) ------------------------------------------
+    def _revisar(self, sesion: Sesion, texto: str) -> tuple[str, tuple[str, ...]]:
+        """La respuesta del modelo lista para mostrar. Se revisa solo lo que se MUESTRA: el
+        historial guarda la respuesta tal cual (D57)."""
+        revision = revisar_respuesta(texto, self._fuentes(sesion))
+        if revision.aviso is None:
+            return revision.texto, ()
+        registrar_guardarrail(
+            sesion.contexto.ruta_log,
+            sesion_id=sesion.id,
+            regla="valores_no_verificados",
+            cantidades=revision.ocultos,
+        )
+        return revision.texto, (revision.aviso,)
+
+    def _fuentes(self, sesion: Sesion) -> list[str]:
+        """Lo que el modelo recibió en la sesión (D86): el prompt, lo que escribió la
+        analista, los resultados de las herramientas y los avisos del sistema. Lo que el
+        propio modelo dijo antes NO cuenta: repetir un dato inventado no lo vuelve cierto."""
+        fuentes = [self._instrucciones.texto]
+        for mensaje in sesion.historial:
+            if mensaje.rol == "asistente":
+                continue
+            for bloque in mensaje.bloques:
+                if isinstance(bloque, Texto):
+                    fuentes.append(bloque.texto)
+                elif isinstance(bloque, ResultadoHerramienta):
+                    fuentes.append(bloque.contenido)
+        return fuentes
 
     # --- Herramientas pedidas por el modelo ----------------------------------------------
     def _atender(
@@ -312,15 +367,32 @@ class Agente:
 
         ctx = sesion.contexto
         resultado = self._registro.ejecutar(llamada.nombre, llamada.argumentos, ctx)
+        # La frase del log se lee ANTES de escribir cualquier otra línea (ultimo_resumen
+        # lee la última).
         resumen = ultimo_resumen(ctx.ruta_log, llamada.nombre) or resultado.error or "ok"
         estado: EstadoLlamada = "ok" if resultado.ok else "error"
-        llamadas.append(LlamadaRealizada(llamada.nombre, llamada.argumentos, estado, resumen))
+        # El Resultado completo en JSON: {"ok": true, "data": …} o {"ok": false, "error": …}.
+        # Sin el campo vacío (data o error), para no gastar tokens en nada.
+        contenido = resultado.model_dump_json(exclude_none=True)
+
+        # D87: ¿trae texto externo que parece una orden? Se marca y se procesa igual.
+        fragmentos = buscar_ordenes(contenido)
+        if fragmentos:
+            contenido = marcar_resultado(contenido, fragmentos)
+            registrar_guardarrail(
+                ctx.ruta_log,
+                sesion_id=sesion.id,
+                regla="posible_orden",
+                cantidades={"frases": len(fragmentos)},
+                herramienta=llamada.nombre,
+            )
+        llamadas.append(
+            LlamadaRealizada(
+                llamada.nombre, llamada.argumentos, estado, resumen, parece_orden=bool(fragmentos)
+            )
+        )
         return ResultadoHerramienta(
-            llamada_id=llamada.id,
-            # El Resultado completo en JSON: {"ok": true, "data": …} o {"ok": false, "error": …}.
-            # Sin el campo vacío (data o error), para no gastar tokens en nada.
-            contenido=resultado.model_dump_json(exclude_none=True),
-            es_error=not resultado.ok,
+            llamada_id=llamada.id, contenido=contenido, es_error=not resultado.ok
         )
 
     def _crear_tarjeta(

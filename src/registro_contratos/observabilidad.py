@@ -17,7 +17,7 @@ representantes legales) ni correos completos. Antes de escribir se reemplazan.
 import json
 import re
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import structlog
@@ -122,6 +122,30 @@ def registrar_llamada_modelo(
         tokens_salida=salida,
         tokens_cache_leida=cache_leida,
         tokens_cache_escrita=cache_escrita,
+    )
+
+
+def registrar_guardarrail(
+    ruta_log: Path,
+    *,
+    sesion_id: str | None,
+    regla: str,
+    cantidades: Mapping[str, int],
+    herramienta: str | None = None,
+) -> None:
+    """Agrega una línea a out/log.jsonl cuando actúa un guardarraíl (D88, Paso 15).
+
+    `regla` es "valores_no_verificados" (se ocultó algo de la respuesta del modelo) o
+    "posible_orden" (un resultado trae texto que parece una orden). Solo CUÁNTOS y de qué
+    tipo: nunca el valor ni la frase, que podrían ser datos del contrato o del correo."""
+    _escribir(
+        ruta_log,
+        "guardarrail",
+        (),
+        sesion_id=sesion_id,
+        regla=regla,
+        herramienta=herramienta,
+        cantidades=dict(cantidades),
     )
 
 

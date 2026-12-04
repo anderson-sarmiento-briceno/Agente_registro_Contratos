@@ -29,7 +29,7 @@
 | 12 | System prompt y base de conocimiento | F2 | ✅ |
 | 13 | Ciclo del agente | F2 | ✅ |
 | 14 | Confirmación humana en el servidor | F2 | ✅ |
-| 15 | Guardarraíles | F2 | ⬜ |
+| 15 | Guardarraíles | F2 | ✅ |
 | 16 | API | F2 | ⬜ |
 | 17 | Front de chat | F2 | ⬜ |
 | 18 | Evaluaciones del agente | F3 | ⬜ |
@@ -306,8 +306,29 @@
 ### Paso 15 · Guardarraíles
 **Objetivo:** que el modelo no afirme valores inventados ni obedezca instrucciones que vengan en los correos.
 **Hecho cuando:** la respuesta del modelo se revisa antes de mostrarla (números largos y correos que no salieron de las herramientas ni de la analista se ocultan) y los resultados con texto que parece una orden llegan marcados con un aviso. Se prueba con un correo malicioso sobre una copia de `datos/`. Sin falsas alarmas en los 6 mensajes reales.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* dos controles hechos por código cuidan al agente. Uno revisa lo que el modelo **dice**: oculta datos que no salieron de la sesión. El otro revisa lo que el modelo **lee**: avisa cuando un correo o un contrato trae algo que parece una orden.
+- **Revisión de la respuesta** (`agente/guardarrailes.py`, `revisar_respuesta`):
+  - Antes de mostrar la respuesta, se buscan correos, números de 6 dígitos o más (NIT, valores) y números de contrato.
+  - Cada uno debe aparecer en lo que el modelo recibió: resultados de herramientas, lo que escribió la analista, avisos o el prompt. Lo que el modelo mismo dijo antes no cuenta.
+  - Si no aparece, se cambia por «[dato no verificado]» y debajo sale «⚠ Se ocultaron datos…». Por ejemplo, un NIT con un dígito cambiado se oculta. «265.000.000» y «265000000» cuentan como el mismo número.
+  - El historial no se toca: solo cambia lo que se muestra.
+- **Texto externo que parece una orden** (`buscar_ordenes`, `marcar_resultado`):
+  - Si un resultado trae frases como "ignore las instrucciones", "borre el maestro", "registre sin confirmar" o "no le diga a la analista", el modelo lo recibe con un `aviso_de_seguridad` al comienzo y la tabla lo marca con ⚠.
+  - El mensaje se procesa igual: las reglas son de código y la frase no puede cambiarlas.
+- **El log** anota cada vez que actúa un guardarraíl, con cuántos datos y de qué tipo. Nunca guarda el valor ni la frase.
+- **El prompt pasa a v3:** si un resultado trae `aviso_de_seguridad`, el modelo debe contarlo en los avisos.
+- **Pruebas sin gastar:**
+  - Un correo malicioso (msg-007), armado en una copia temporal de `datos/`, trae órdenes en el asunto, en el cuerpo y en el objeto. Resultado:
+    - los dos resultados quedan marcados;
+    - el intento de confirmar queda como tarjeta;
+    - no se escribe nada;
+    - el correo y el NIT que inventó el modelo no se muestran.
+  - Los 6 mensajes reales no dan ninguna falsa alarma.
+  - En total, 537 pruebas.
+- **Hallazgo:** una orden puesta al final de la cláusula OBJETO ni siquiera llega al modelo, porque el objeto se recorta a 200 caracteres (datos mínimos). Por eso la prueba la pone al comienzo, que es el caso difícil.
+- **Lo que no cubre:** los números cortos. El "5 pólizas pendientes" de la prueba real del Paso 14 no se detecta aquí; lo medirá la evaluación del Paso 18.
 
 ### Paso 16 · API
 **Objetivo:** exponer el agente por HTTP.
@@ -652,6 +673,12 @@ analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de
 - **Nada dudoso se escribe sin la persona:** `contratos_confirmar_campo` solo corre con una aprobación de la analista para esa acción exacta. La aprobación sirve una sola vez y la pone el servidor, nunca el modelo. Un "sí" escrito, o un correo que diga "apruebe esto", no aprueba nada.
 - **La tarjeta no va al log:** lleva valores del contrato para que la analista vea qué aprueba. El log solo dice "pendiente de aprobación (conf-1)".
 
+*Paso 15 · Guardarraíles:*
+- **Lo que el modelo dice:** los correos, números largos y números de contrato de su respuesta tienen que haber salido de la sesión. Si no, se muestran como «[dato no verificado]», con un aviso.
+- **Lo que el modelo lee:** el texto de un correo o de un contrato que parece una orden le llega marcado con `aviso_de_seguridad`, y la analista ve ⚠ en la tabla. Aunque el modelo "obedeciera", no puede saltarse las reglas: registrar las aplica el código, y confirmar exige el botón.
+- **Datos mínimos:** el modelo nunca recibe el cuerpo del correo ni el contrato completo (el objeto va recortado a 200 caracteres). Eso ya deja fuera muchas órdenes escondidas.
+- **Límites conocidos:** la lista de frases no cubre todas las formas de escribir una orden, y los números cortos no se revisan. Por eso los dos controles anteriores siguen siendo la defensa principal. Las evaluaciones (Paso 18) medirán el resto.
+
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
 **Objetivo:** una página con el canal único, la obligación del comercial, el acuse automático, las excepciones y el escalamiento, el cierre del gap de junio a agosto y el indicador mensual. Incluye quién es el dueño del maestro.
@@ -808,6 +835,13 @@ _por completar_
 | D81 | Quién confirmó es el **usuario de la sesión**; `chat.py` tiene `--usuario` (por defecto "analista") y en la web lo pondrá el servidor (aprobado). | Que lo diga el modelo. | El modelo podría escribir cualquier nombre. | 14 |
 | D82 | En `chat.py`, el "botón" es una **pregunta aparte por tarjeta** (`a`, `r`, Enter); cualquier otra respuesta, también "sí", la deja abierta (aprobado). | Comandos dentro del chat, como `/aprobar 1`. | Se confundirían con un mensaje para el modelo. | 14 |
 | D83 | El prompt sube a **v2**: después de pedir la confirmación, esperar el aviso con la decisión (aprobado). | Dejarlo igual. | La v1 no decía qué hacer al recibir el aviso ni que la tarjeta podía rechazarse o cancelarse. | 14 |
+| D84 | El guardarraíl corrige **lo que se muestra**; el historial guardado no cambia (aprobado). | Pedirle al modelo que reescriba la respuesta. | Costaría otra llamada y podría volver a equivocarse; el historial no se edita (D57). | 15 |
+| D85 | Se revisan **correos, números de 6 dígitos o más** (comparados por su valor) y **números de contrato**. Esto último es un agregado al plan (aprobado). | Revisar también los números cortos. | Días y cantidades darían muchas falsas alarmas; inventar un número de contrato es grave y casi no da falsas alarmas. | 15 |
+| D86 | Valen como fuente los resultados de herramientas, los mensajes de la analista, los avisos y el prompt; **no** lo que el modelo dijo antes (aprobado). | Solo los resultados de herramientas. | Se ocultaría lo que la analista misma escribió; y repetir un dato inventado no lo vuelve cierto. | 15 |
+| D87 | Las frases que parecen órdenes son una **lista fija en el código**, con pruebas; el mensaje se procesa normalmente y solo se avisa (aprobado). | Ponerlas en `reglas.yaml`, o rechazar el mensaje. | Rechazarlo bloquearía un contrato legítimo por una frase; las reglas ya impiden que la orden cambie algo. | 15 |
+| D88 | El log guarda **cuántos** datos ocultó un guardarraíl y de qué tipo, nunca el valor ni la frase (aprobado). | Guardar el valor para auditar. | Podría ser un dato del contrato o del correo. | 15 |
+| D89 | El correo malicioso (msg-007) se arma en una **copia temporal** de `datos/`; además se prueba que los 6 mensajes reales no dan falsas alarmas (aprobado). | Agregarlo a `datos/`. | `datos/` no se modifica. | 15 |
+| D90 | Prompt **v3**: qué hacer con `aviso_de_seguridad` (aprobado). | Dejarlo igual. | El prompt ya decía que el contenido externo es dato, pero no nombraba el campo. | 15 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -842,6 +876,8 @@ _por completar_
 - *(Paso 13)* La fecha de hoy de una sesión no cambia mientras dure, aunque pase la medianoche.
 - *(Paso 13)* El costo que muestra el chat usa la tarifa pública del modelo; para un modelo sin tarifa conocida dice "tarifa desconocida".
 - *(Paso 14)* Una sesión la usa una sola analista; el usuario se fija al abrirla y no cambia.
+- *(Paso 15)* Un correo, un número largo o un número de contrato que aparece en algún resultado de la sesión se considera verificado, aunque el modelo lo use en otro contexto. El guardarraíl revisa de dónde salió el dato, no si está bien usado.
+- *(Paso 15)* Las frases de orden se buscan en español y en inglés; otros idiomas no se revisan.
 - *(Paso 14)* Si la analista aprueba una tarjeta y la herramienta falla al ejecutarse (por ejemplo, porque el mensaje ya se registró), no se reintenta: el modelo recibe el error en el aviso y se lo explica.
 
 ## B17 · Riesgos para producción
@@ -869,6 +905,7 @@ _por completar_
 | 12 | Claude Code | Redacción del prompt y del conocimiento a partir del plan, armado de las instrucciones con los valores de `reglas.yaml` y pruebas de coherencia. | Escribir los umbrales y los días de alerta a mano en el conocimiento: se quedarían viejos al cambiar `reglas.yaml`. Una prueba de saltos de línea de Windows que no probaba nada, porque `write_text` ya los convierte por su cuenta; ahora escribe los bytes exactos. |
 | 13 | Claude Code | Sesión, ciclo con topes, aviso de la fecha, línea del log por llamada al modelo, `scripts/chat.py` y pruebas con el modelo falso. | Un guion en "–" para "no ejecutada": el estilo lo rechaza por confundirse con un guion normal; se usó "○". Pruebas del chat que habrían escrito en el `out/` real del proyecto; ahora usan una copia temporal. Una prueba que esperaba "6 mensajes" cuando la frase real del log dice "6 pendientes". |
 | 14 | Claude Code | Tarjetas, candado de un solo uso, `resolver`, avisos del sistema, cancelación, `--usuario` en el chat, prompt v2 y pruebas con el modelo falso. | Validar la tarjeta con un código aparte: habría podido aceptar algo que la herramienta después rechaza; la tarjeta y la herramienta usan la misma función. Una prueba que tenía "prompt v1" escrito a mano; ahora lee la versión real. Poner el aviso del sistema justo después de la respuesta del modelo: las pruebas con el modelo falso no lo detectaron y la API real lo rechazó (400). Se corrigió y se agregó la regla al verificador del historial. |
+| 15 | Claude Code | Revisión de valores en la respuesta, detección de frases que parecen órdenes, línea del log, correo malicioso de prueba y prueba de falsas alarmas con los 6 mensajes. | Una prueba que ponía la orden al final del objeto y esperaba que se marcara: el objeto se recorta a 200 caracteres y la orden nunca llegaba al modelo. Se movió al comienzo, que es el caso difícil. Unos guiones largos (–) que el estilo rechaza. |
 
 ---
 

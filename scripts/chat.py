@@ -4,7 +4,8 @@ clave en .env y gasta dinero en cada mensaje (el buzón completo, menos de un ce
 Después de cada respuesta muestra:
   - la tabla de herramientas del turno, en orden, con ✓ (bien), ✗ (falló), ⏸ (espera
     aprobación), ⊘ (rechazada), ⊗ (cancelada) u ○ (no se ejecutó) y la frase del log;
-  - la respuesta del agente;
+    con ⚠ si el resultado traía texto que parece una orden (Paso 15);
+  - la respuesta del agente, y debajo los avisos de los guardarraíles (datos ocultos);
   - los tokens y el costo aproximado del turno y de toda la sesión.
 
 Tarjetas de aprobación (Paso 14, D82): si el agente pidió confirmar un campo, el chat
@@ -64,12 +65,16 @@ def imprimir_llamadas(llamadas: list[LlamadaRealizada]) -> None:
         argumentos = json.dumps(dict(llamada.argumentos), ensure_ascii=False)
         print(f"  {numero:>2}. {MARCAS[llamada.estado]} {llamada.herramienta} {argumentos}")
         print(f"        {llamada.resumen}")
+        if llamada.parece_orden:
+            print("        ⚠ trae texto de un correo o documento que parece una orden")
 
 
 def imprimir_turno(turno: Turno, sesion: Sesion, modelo: str) -> None:
     print("\nHerramientas de este turno:")
     imprimir_llamadas(turno.llamadas)
     print(f"\nAgente:\n{turno.texto}")
+    for aviso in turno.avisos:  # los guardarraíles (Paso 15)
+        print(f"\n{aviso}")
     print(
         f"\n[turno: {turno.uso.total} tokens, {texto_costo(modelo, turno.uso)} · "
         f"sesión: {sesion.uso.total} tokens, {texto_costo(modelo, sesion.uso)}]"
