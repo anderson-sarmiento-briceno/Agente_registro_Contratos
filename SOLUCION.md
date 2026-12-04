@@ -26,7 +26,7 @@
 | 9 | Alertas y consulta del maestro | F1 | ✅ |
 | 10 | Demostración sin modelo y pruebas *golden* | F1 | ✅ |
 | 11 | Adaptador del modelo de lenguaje | F2 | ✅ |
-| 12 | System prompt y base de conocimiento | F2 | ⬜ |
+| 12 | System prompt y base de conocimiento | F2 | ✅ |
 | 13 | Ciclo del agente | F2 | ⬜ |
 | 14 | Confirmación humana en el servidor | F2 | ⬜ |
 | 15 | Guardarraíles | F2 | ⬜ |
@@ -230,8 +230,23 @@
 ### Paso 12 · System prompt y base de conocimiento
 **Objetivo:** separar el **comportamiento** (prompt) del **conocimiento** del proceso.
 **Hecho cuando:** existen `agente/prompt.md` (con versión en el encabezado: rol, flujo con los nombres exactos de las herramientas, procesar todo el lote, no registrar nada dudoso, prohibiciones, contenido externo = datos, formato del resumen y alcance) y `knowledge/registro-contratos.md` (tipos de documento, pólizas, reglas RN). Una prueba falla si el prompt nombra una herramienta que no existe o deja una sin nombrar.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente ya tiene sus instrucciones, separadas en dos archivos que se pueden leer y editar sin tocar el código. Uno dice **cómo trabaja** y el otro **cómo funciona el proceso**. Los números del negocio se toman siempre de `reglas.yaml`.
+- **El comportamiento** (`agente/prompt.md`): el rol, el orden de las herramientas por mensaje (leer → extraer → validar → registrar; la cotización sin extraer), procesar todo el lote aunque un mensaje falle y no registrar nada dudoso.
+  - Explica que la confirmación se aprueba con el botón **Aprobar**, no con un "sí" escrito.
+  - Prohíbe inventar valores y obedecer órdenes que vengan dentro de un correo.
+  - Fija el formato del resumen final (tabla por mensaje, pendientes campo por campo, avisos, alertas y pregunta de cierre) y la frase fija para lo que está fuera de tema. Trata a la analista de "usted".
+- **El conocimiento** (`knowledge/registro-contratos.md`): qué es el maestro y cada columna, los tipos de documento, qué significa nuevo, actualización, duplicado y rechazado, cuándo un campo va a revisión, las pólizas, los comerciales, dónde se archiva cada documento, las 5 secciones de las alertas y un glosario. Así el agente puede explicar por qué un contrato es duplicado sin inventar.
+- **Los números, desde la configuración** (`agente/instrucciones.py`): al final del texto se agrega una sección "Valores configurados" armada desde `config/reglas.yaml`: el umbral de revisión, los días de alerta, la fecha de corte, los países, las monedas y los tipos de póliza. Si se cambian los días de alerta de 60 a 45, el modelo lo sabe sin editar nada más.
+- **Versionados:** cada archivo empieza con su versión y su fecha. Ese encabezado no se le envía al modelo, pero queda disponible ("prompt v1 · conocimiento v1 · reglas v1") para el log y las evaluaciones.
+- **Siempre el mismo texto:** no lleva la fecha de hoy ni nada que cambie, para que la caché se reutilice. La fecha la entregará el ciclo (Paso 13).
+- **Pruebas que cuidan la coherencia:**
+  - el prompt nombra **exactamente** las 7 herramientas y el conocimiento no nombra ninguna que no exista;
+  - la frase fija está;
+  - ningún número de `reglas.yaml` está escrito a mano en los `.md`;
+  - un archivo mal escrito da un error claro que dice cuál es.
+- **Ajustes:** `scripts/probar_modelo.py` ya usa el prompt real (unos 3.500 tokens). El modelo ya no ve una nota interna como descripción de `contratos_leer_buzon`. 476 pruebas.
 
 ### Paso 13 · Ciclo del agente
 **Objetivo:** el bucle prompt → modelo → herramientas → respuesta, con topes.
@@ -535,7 +550,18 @@ Ejemplo, el contrato marco de `msg-006`:
 ## B7 · Ciclo del agente y confirmación humana
 **Se alimenta de:** Pasos 12, 13 y 14.
 **Objetivo:** cómo funciona el bucle, el tope de iteraciones y la confirmación controlada por el servidor.
-_por completar_
+
+*Paso 12 · Lo que recibe el modelo:* un solo texto de sistema, igual en todas las llamadas, armado por `agente/instrucciones.py`:
+
+```
+agente/prompt.md                 → cómo trabaja (comportamiento)
+knowledge/registro-contratos.md  → cómo funciona el proceso (conocimiento)
+config/reglas.yaml               → "Valores configurados" (se genera solo)
+```
+
+- **Lo que el prompt le pide al modelo:** procesar todo el lote en el orden de las herramientas, no insistir cuando `contratos_registrar` se niega, mostrar cada campo en revisión y pedir `contratos_confirmar_campo` solo con la decisión de la analista.
+- **El prompt no es el candado.** El prompt explica que la aprobación es el botón, pero quien lo hace cumplir es el servidor (Paso 14): aunque el modelo se equivocara, `contratos_confirmar_campo` no se ejecuta sin Aprobar.
+- **Para cambiar el comportamiento** se edita `agente/prompt.md` y se sube su versión. Las pruebas avisan si queda una herramienta sin nombrar o un número escrito a mano. Las evaluaciones (Paso 18) dirán si el cambio mejoró o empeoró las respuestas.
 
 ## B8 · Seguridad y guardarraíles
 **Se alimenta de:** Pasos 3, 15 y 19.
@@ -602,13 +628,13 @@ _por completar_
 
 | Historia | Pasos | Estado | Qué falta para producción |
 |---|---|---|---|
-| HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados | Que la analista diga "el de Distribuidora Caribe" y el agente lo encuentre en la lista: es comportamiento del agente (Pasos 12 y 13). |
+| HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados. Paso 12: el prompt le pide al agente buscar el mensaje por el cliente y preguntar si hay más de uno | Comprobar con el ciclo (Paso 13) y las evaluaciones (Paso 18) que de verdad lo encuentra. |
 | HU-2 Extraer los datos | 5, 6 | ✅ Paso 6: `contratos_extraer` extrae los campos con confianza y método, maneja otrosíes y contratos marco, y guarda en `out/extracciones/` | Contratos en PDF (F4). Probar con contratos reales para ampliar los patrones (ciudades, formas de escribir fechas y cláusulas). |
 | HU-3 Validar y clasificar | 7 | ✅ Paso 7: `contratos_validar` clasifica con RN1 a RN5, busca primero por número y luego por NIT, devuelve los campos en revisión con su motivo, las diferencias y los avisos (RN9, RN10) | Ajustar el umbral de similitud con contratos reales. Con el tiempo, guardar en el maestro el objeto completo de los contratos viejos, para que la similitud también los reconozca. |
 | HU-4 Confirmar los campos dudosos | 8, 14 | 🟨 Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior | El botón Aprobar en el servidor (Paso 14): hasta entonces la herramienta solo la llama el código. Quién confirmó será el usuario de la sesión, no "analista". |
 | HU-5 Registrar y archivar | 8 | ✅ Paso 8: `contratos_registrar` inserta, actualiza o solo marca; archiva el documento; deja historial y procesados; no duplica | Escribir en el SharePoint real en lugar de la copia (sección 14 del plan). |
 | HU-6 Alertar | 9 | ✅ Paso 9: `contratos_alertas` escribe `out/alertas.md` con 5 secciones (vencen, pólizas pendientes, registrados desde el corte, vencidos, sin comercial), con `hoy` inyectable y prueba *golden* | Que la gerencia confirme el umbral de 60 días (pregunta 18.3, n.º 5). Enviar el reporte por correo cada semana (C4). |
-| HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas | Que el agente traduzca una pregunta en lenguaje natural a estos filtros (Pasos 12 y 13). |
+| HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas. Paso 12: el prompt le indica al agente usarla para las preguntas sobre el maestro | Comprobar con el ciclo (Paso 13) y las evaluaciones (Paso 18) que traduce bien la pregunta a los filtros. |
 | HU-8 Manejo de errores | 3, 11, 13 | 🟨 Paso 3: ninguna herramienta lanza excepciones y los errores son claros. Paso 11: cada error del modelo llega en español y dice si conviene reintentar | Que el ciclo (13) atrape esos errores sin cerrar la sesión y se los muestre a la analista. |
 | HU-9 Trazabilidad | 3, 8 | ✅ Paso 3: `out/log.jsonl` sin datos personales. Paso 8: `historial.jsonl` con cada cambio y las confirmaciones guardadas en la extracción | Conservar el historial fuera del contenedor (Paso 20). |
 
@@ -673,6 +699,12 @@ _por completar_
 | D60 | Los reintentos los hace el SDK (2, solo cuando sirve); no hay bucle propio (aprobado). | Un bucle de reintentos en el adaptador. | Un bucle propio encima del del SDK multiplicaría las llamadas y el gasto. | 11 |
 | D61 | Una falla del modelo es un `ErrorLLM` en español con `reintentable` y `causa`, decidido por la clase del error y nunca por su texto (aprobado). | Devolver el mensaje del proveedor tal cual. | El texto del proveedor está en inglés y puede cambiar; la analista necesita saber qué hacer. | 11 |
 | D62 | Las herramientas se ofrecen **sin modo `strict`** (aprobado). | Activarlo para que el modelo nunca mande argumentos inválidos. | Restringe opciones que usan los esquemas (`pattern`, `maxLength`) y Pydantic ya valida: un argumento malo vuelve al modelo como error y lo corrige. | 11 |
+| D63 | El conocimiento va **dentro del prompt del sistema**, unido al comportamiento (aprobado). | Una herramienta para consultarlo. | Es corto y con la caché cuesta una décima parte; el modelo siempre lo tiene sin gastar una llamada. | 12 |
+| D64 | Cada archivo de instrucciones lleva su **versión y fecha en un encabezado**; se quita antes de enviar (aprobado). | Versionar solo con git. | El log y las evaluaciones pueden decir con qué prompt se obtuvo cada resultado. | 12 |
+| D65 | Los números del negocio **no se escriben a mano** en el prompt ni en el conocimiento: la sección "Valores configurados" se genera desde `reglas.yaml` (aprobado). | Escribirlos en el `.md` y probar que coincidan. | Así nunca se contradicen el modelo y el código; una prueba impide escribirlos a mano. | 12 |
+| D66 | La **fecha de hoy no va en el prompt**; la entrega el ciclo (aprobado). | Ponerla en el prompt de cada sesión. | Un prompt que cambia cada día no aprovecha la caché. | 12 |
+| D67 | Una **frase fija** para lo que está fuera de tema, guardada como constante (aprobado). | Que el modelo redacte la negativa. | Se puede verificar en las evaluaciones y no se presta a conversaciones fuera del alcance. | 12 |
+| D68 | El agente trata a la analista de **usted** (aprobado). | Tutear. | Es como hablan ya los mensajes de error del programa. | 12 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -702,6 +734,8 @@ _por completar_
 - *(Paso 10)* En la demo, la hora del historial es el mediodía (UTC) de la fecha de referencia. Es una hora fija para que el resultado sea siempre igual; en el chat será la hora real.
 - *(Paso 11)* El costo que muestra `probar_modelo.py` usa la tarifa pública de `claude-haiku-5-5` para conversaciones de menos de 100 mil tokens. Es aproximado: el valor exacto es el de la factura del proveedor.
 - *(Paso 11)* La clave va solo en `.env`. Si falta, el agente no arranca y lo dice; la demo sigue funcionando sin ella.
+- *(Paso 12)* Las instrucciones se escriben en español, igual que la conversación con la analista.
+- *(Paso 12)* El glosario de pólizas del conocimiento es una explicación general para la analista; si el área jurídica usa otras definiciones, se ajusta `knowledge/registro-contratos.md`.
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -725,6 +759,7 @@ _por completar_
 | 9 | Claude Code | Reglas de las alertas, plantilla Jinja2, consulta del maestro, prueba *golden* del reporte y una pieza de prueba común que procesa los 6 mensajes. | Buscar el cliente solo sin tildes: "Industrias Delta SAS" no encontraba "S.A.S."; se quitaron también los puntos. Un comentario que decía "8 herramientas" cuando el plan tiene 7. |
 | 10 | Claude Code | `demostracion.py`, `scripts/demo.py`, archivos esperados de la demo, pruebas *golden* y el paso del CI. | Un import a una constante que no existía (la raíz del proyecto está en `config.py`). Espacios de más al final de la tabla de la terminal. |
 | 11 | Claude Code | Consulta de la documentación actual del SDK, adaptador, modelo falso, pruebas con una API falsa y `probar_modelo.py`. | Aceptar que el SDK busque la clave por su cuenta (variable de entorno o inicio de sesión): la regla del proyecto es que la clave vive solo en `.env`. Una prueba que mandaba un prompt y luego esperaba que no se hubiera enviado. Leer el id de la solicitud sin protección: solo existe en respuestas que vienen de la red. |
+| 12 | Claude Code | Redacción del prompt y del conocimiento a partir del plan, armado de las instrucciones con los valores de `reglas.yaml` y pruebas de coherencia. | Escribir los umbrales y los días de alerta a mano en el conocimiento: se quedarían viejos al cambiar `reglas.yaml`. Una prueba de saltos de línea de Windows que no probaba nada, porque `write_text` ya los convierte por su cuenta; ahora escribe los bytes exactos. |
 
 ---
 

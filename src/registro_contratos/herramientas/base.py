@@ -85,8 +85,11 @@ class Argumentos(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+# Para herramientas que no reciben nada (por ejemplo, contratos_leer_buzon).
+# Ojo: el docstring de una clase de argumentos se vuelve la "description" del JSON Schema
+# que ve el modelo; por eso aquí va un texto para el modelo y no una nota para programadores.
 class SinArgumentos(Argumentos):
-    """Para herramientas que no reciben nada (por ejemplo, contratos_leer_buzon)."""
+    """Esta herramienta no recibe argumentos."""
 
 
 # --- Herramienta registrada --------------------------------------------------------

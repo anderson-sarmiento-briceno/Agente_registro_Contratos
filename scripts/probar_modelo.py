@@ -2,12 +2,13 @@
 funcionan (Paso 11). Gasta muy poco: unos miles de tokens con claude-haiku-5-5.
 
 Qué hace:
-  - le ofrece al modelo las 7 herramientas del registro y le hace una pregunta;
+  - le envía el prompt real del agente (desde el Paso 12: comportamiento, conocimiento y
+    valores de reglas.yaml), le ofrece las 7 herramientas y le hace una pregunta;
   - muestra qué herramientas PIDIÓ, en orden y con sus argumentos, y su texto si escribió;
   - muestra los tokens usados (también los de caché) y un costo aproximado.
 Qué NO hace:
   - no ejecuta ninguna herramienta (no lee el buzón ni escribe nada);
-  - no le manda datos de contratos al modelo: solo la pregunta y las definiciones;
+  - no le manda datos de contratos al modelo: solo el prompt, la pregunta y las definiciones;
   - no imprime la clave: solo dice si está o no en .env.
 
 Uso:  uv run python scripts/probar_modelo.py
@@ -23,20 +24,16 @@ import sys
 from pydantic import ValidationError
 
 import registro_contratos.herramientas.contratos  # noqa: F401  (registra las herramientas)
+from registro_contratos.agente.instrucciones import InstruccionesInvalidas, cargar_instrucciones
 from registro_contratos.agente.llm.adaptador import AdaptadorLLM, definiciones_de
 from registro_contratos.agente.llm.proveedor_anthropic import ProveedorAnthropic
 from registro_contratos.agente.llm.tipos import ErrorLLM, Mensaje, Respuesta, Uso
 from registro_contratos.config import Configuracion
+from registro_contratos.dominio.reglas import ReglasInvalidas
 from registro_contratos.dominio.validacion import describir_error_validacion
 from registro_contratos.herramientas.base import REGISTRO
 
 PREGUNTA_POR_DEFECTO = "¿Qué mensajes hay pendientes en el buzón de contratos?"
-
-# Un prompt PROVISIONAL y corto: el de verdad (agente/prompt.md) llega en el Paso 12.
-SISTEMA_DE_PRUEBA = (
-    "Eres el asistente de la analista que registra los contratos vigentes de la empresa. "
-    "Para responder, usa las herramientas disponibles; no inventes datos. Responde en español."
-)
 
 # Precio en dólares por millón de tokens (entrada, salida), del modelo por defecto.
 # La caché se cobra aparte: leer cuesta 0,1 veces la entrada; escribir, 1,25 veces.
@@ -86,13 +83,16 @@ def main(argumentos: list[str] | None = None, adaptador: AdaptadorLLM | None = N
             print(f"Clave en .env: {'sí' if config.tiene_clave else 'no'}")
             print(f"Esfuerzo: {config.llm_esfuerzo or 'el del proveedor'}")
             adaptador = ProveedorAnthropic.desde_configuracion(config)
+        # El prompt real: comportamiento + conocimiento + valores de reglas.yaml (Paso 12).
+        instrucciones = cargar_instrucciones()
         herramientas = definiciones_de(REGISTRO)
+        print(f"Instrucciones: {instrucciones.version} ({len(instrucciones.texto)} caracteres)")
         print(f"Modelo: {adaptador.modelo}")
         print(f"Herramientas ofrecidas ({len(herramientas)}): "
               + ", ".join(h.nombre for h in herramientas))
         print(f"Pregunta: {opciones.pregunta}")
         respuesta = adaptador.enviar(
-            sistema=SISTEMA_DE_PRUEBA,
+            sistema=instrucciones.texto,
             mensajes=[Mensaje.del_usuario(opciones.pregunta)],
             herramientas=herramientas,
         )
@@ -101,6 +101,10 @@ def main(argumentos: list[str] | None = None, adaptador: AdaptadorLLM | None = N
         print("\nHay un valor no válido en el archivo .env:")
         for detalle in describir_error_validacion(error):
             print(f"  - {detalle}")
+        return 1
+    except (InstruccionesInvalidas, ReglasInvalidas) as error:
+        # El prompt, el conocimiento o reglas.yaml están mal escritos: no se llama al modelo.
+        print(f"\nNo se pudieron armar las instrucciones del agente: {error}")
         return 1
     except ErrorLLM as error:
         print(f"\nNo se pudo hablar con el modelo: {error.mensaje}")

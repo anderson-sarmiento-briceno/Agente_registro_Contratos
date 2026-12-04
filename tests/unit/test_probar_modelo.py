@@ -6,6 +6,7 @@ from types import ModuleType
 
 import pytest
 
+from registro_contratos.agente.instrucciones import cargar_instrucciones
 from registro_contratos.agente.llm.falso import ModeloFalso, pide, responde
 from registro_contratos.agente.llm.tipos import ErrorLLM, Uso
 from registro_contratos.config import RAIZ_PROYECTO
@@ -32,9 +33,11 @@ def test_muestra_la_herramienta_que_pide_el_modelo(
     assert "1. contratos_leer_buzon {}" in salida
     assert "Reviso el buzón." in salida
     assert "No se ejecutó ninguna herramienta" in salida
-    # Se envió la pregunta por defecto y nada más (ningún dato de contratos).
+    # Se envió el prompt real y la pregunta por defecto, nada más (ningún dato de contratos).
     [envio] = falso.envios
+    assert envio.sistema == cargar_instrucciones().texto
     assert [m.rol for m in envio.mensajes] == ["usuario"]
+    assert "Instrucciones: prompt v1" in salida
 
 
 def test_acepta_otra_pregunta(script: ModuleType) -> None:
