@@ -68,7 +68,8 @@ def _resultados(mensaje: Mensaje) -> list[ResultadoHerramienta]:
 def _verificar_historial_valido(mensajes: Sequence[Mensaje]) -> None:
     """Lo que exige la API de lo que se le envía:
     - cada pedido de herramienta tiene su resultado en el mensaje siguiente;
-    - un mensaje de sistema nunca va de primero y va al final o antes del asistente."""
+    - un mensaje de sistema nunca va de primero, va justo después de uno del usuario, y va
+      al final o antes del asistente."""
     for i, mensaje in enumerate(mensajes):
         if mensaje.rol == "asistente":
             pedidos = {b.id for b in mensaje.bloques if isinstance(b, LlamadaHerramienta)}
@@ -76,7 +77,7 @@ def _verificar_historial_valido(mensajes: Sequence[Mensaje]) -> None:
                 assert i + 1 < len(mensajes), "un pedido de herramienta quedó sin resultado"
                 assert {r.llamada_id for r in _resultados(mensajes[i + 1])} == pedidos
         if mensaje.rol == "sistema":
-            assert i > 0
+            assert i > 0 and mensajes[i - 1].rol == "usuario"
             assert i == len(mensajes) - 1 or mensajes[i + 1].rol == "asistente"
 
 

@@ -294,6 +294,14 @@
   - no hay tarjeta para un valor malo;
   - el candado rechaza otra herramienta, otros argumentos o una segunda vez.
 - **En total, 522 pruebas.**
+- **Lo que encontró la prueba real:**
+  - El modelo procesó el buzón y, con las decisiones de la analista, pidió las 4 confirmaciones correctas. Las tres primeras aprobaciones no llamaron al modelo.
+  - Al aprobar la última, la API respondió **error 400**. Un aviso del sistema debe ir justo después de un mensaje del usuario, y aquí iba después de la respuesta del modelo.
+  - Corrección: antes del aviso se agrega una línea del lado de la analista, «[Acción en pantalla: la analista resolvió las tarjetas…]», y las pruebas ahora verifican esa regla.
+  - Prueba repetida: al aprobar la cuarta tarjeta, el modelo registró CM-2026-03 y regeneró las alertas. El maestro y `alertas.md` quedaron **idénticos** a los de la demo. Costo de la sesión: ≈ US$0,008.
+  - Dos cosas para los próximos pasos:
+    - El modelo dijo "Pólizas pendientes: 5", pero la herramienta dijo 4 (y él mismo listó 4). Es un número que no salió de la herramienta: lo atacan los guardarraíles (Paso 15) y las evaluaciones (Paso 18).
+    - La sesión llegó a 313.000 de los 400.000 tokens del tope, porque las lecturas de caché también cuentan (D69), aunque costó menos de un centavo. Habrá que revisar el tope con las evaluaciones.
 
 ### Paso 15 · Guardarraíles
 **Objetivo:** que el modelo no afirme valores inventados ni obedezca instrucciones que vengan en los correos.
@@ -860,7 +868,7 @@ _por completar_
 | 11 | Claude Code | Consulta de la documentación actual del SDK, adaptador, modelo falso, pruebas con una API falsa y `probar_modelo.py`. | Aceptar que el SDK busque la clave por su cuenta (variable de entorno o inicio de sesión): la regla del proyecto es que la clave vive solo en `.env`. Una prueba que mandaba un prompt y luego esperaba que no se hubiera enviado. Leer el id de la solicitud sin protección: solo existe en respuestas que vienen de la red. |
 | 12 | Claude Code | Redacción del prompt y del conocimiento a partir del plan, armado de las instrucciones con los valores de `reglas.yaml` y pruebas de coherencia. | Escribir los umbrales y los días de alerta a mano en el conocimiento: se quedarían viejos al cambiar `reglas.yaml`. Una prueba de saltos de línea de Windows que no probaba nada, porque `write_text` ya los convierte por su cuenta; ahora escribe los bytes exactos. |
 | 13 | Claude Code | Sesión, ciclo con topes, aviso de la fecha, línea del log por llamada al modelo, `scripts/chat.py` y pruebas con el modelo falso. | Un guion en "–" para "no ejecutada": el estilo lo rechaza por confundirse con un guion normal; se usó "○". Pruebas del chat que habrían escrito en el `out/` real del proyecto; ahora usan una copia temporal. Una prueba que esperaba "6 mensajes" cuando la frase real del log dice "6 pendientes". |
-| 14 | Claude Code | Tarjetas, candado de un solo uso, `resolver`, avisos del sistema, cancelación, `--usuario` en el chat, prompt v2 y pruebas con el modelo falso. | Validar la tarjeta con un código aparte: habría podido aceptar algo que la herramienta después rechaza; la tarjeta y la herramienta usan la misma función. Una prueba que tenía "prompt v1" escrito a mano; ahora lee la versión real. |
+| 14 | Claude Code | Tarjetas, candado de un solo uso, `resolver`, avisos del sistema, cancelación, `--usuario` en el chat, prompt v2 y pruebas con el modelo falso. | Validar la tarjeta con un código aparte: habría podido aceptar algo que la herramienta después rechaza; la tarjeta y la herramienta usan la misma función. Una prueba que tenía "prompt v1" escrito a mano; ahora lee la versión real. Poner el aviso del sistema justo después de la respuesta del modelo: las pruebas con el modelo falso no lo detectaron y la API real lo rechazó (400). Se corrigió y se agregó la regla al verificador del historial. |
 
 ---
 

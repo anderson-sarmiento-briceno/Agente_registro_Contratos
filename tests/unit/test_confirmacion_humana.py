@@ -80,13 +80,15 @@ def _texto(mensaje: Mensaje) -> str:
 
 def _verificar_historial_valido(mensajes: Sequence[Mensaje]) -> None:
     """Lo que exige la API (igual que en test_ciclo.py): cada pedido de herramienta con su
-    resultado en el mensaje siguiente; un mensaje de sistema al final o antes del asistente."""
+    resultado en el mensaje siguiente; un mensaje de sistema va DESPUÉS de uno del usuario
+    y al final o antes del asistente (la prueba real con el modelo encontró esta regla)."""
     for i, mensaje in enumerate(mensajes):
         if mensaje.rol == "asistente":
             pedidos = {b.id for b in mensaje.bloques if isinstance(b, LlamadaHerramienta)}
             if pedidos:
                 assert {r.llamada_id for r in _resultados(mensajes[i + 1])} == pedidos
         if mensaje.rol == "sistema":
+            assert i > 0 and mensajes[i - 1].rol == "usuario"
             assert i == len(mensajes) - 1 or mensajes[i + 1].rol == "asistente"
 
 
@@ -165,10 +167,11 @@ def test_msg_006_de_punta_a_punta_con_cuatro_aprobaciones(
     assert len(falso.envios) == 3
 
     # Las tres primeras: se ejecutan, pero el modelo NO se llama (D79).
-    for numero, confirmacion_id in enumerate(["conf-1", "conf-2", "conf-3"], start=1):
+    esperados = ["Quedan 3 confirmaciones", "Quedan 2 confirmaciones", "Queda 1 confirmación"]
+    for confirmacion_id, esperado in zip(["conf-1", "conf-2", "conf-3"], esperados, strict=True):
         turno = agente.resolver(sesion, confirmacion_id, aprobar=True)
         assert turno.motivo == "esperando_aprobacion"
-        assert turno.texto.startswith(f"Listo. Quedan {4 - numero} confirmaciones")
+        assert turno.texto.startswith(f"Listo. {esperado}")
         assert [ll.estado for ll in turno.llamadas] == ["ok"]
         assert len(falso.envios) == 3
     # La última: se ejecuta y el modelo sigue, con las 4 decisiones en UN aviso (D78).
@@ -179,7 +182,8 @@ def test_msg_006_de_punta_a_punta_con_cuatro_aprobaciones(
         "contratos_confirmar_campo",
         "contratos_registrar",
     ]
-    aviso = falso.envios[3].mensajes[-1]
+    *_, accion, aviso = falso.envios[3].mensajes
+    assert _texto(accion).startswith("[Acción en pantalla")  # la API lo exige antes del aviso
     assert aviso.rol == "sistema"
     assert [f"aprobó conf-{n}" in _texto(aviso) for n in range(1, 5)] == [True] * 4
 
@@ -240,6 +244,8 @@ def test_rechazar_no_escribe_y_el_modelo_se_entera(
     aviso = falso.envios[3].mensajes[-1]
     assert aviso.rol == "sistema" and "rechazó conf-1" in _texto(aviso)
     assert _log_de_herramientas(sesion)[-1]["resumen"] == "rechazada por la analista (conf-1)"
+    for envio in falso.envios:
+        _verificar_historial_valido(envio.mensajes)
 
 
 def test_un_si_escrito_no_aprueba_y_cancela_las_tarjetas(

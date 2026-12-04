@@ -100,8 +100,16 @@ MENSAJE_CONTEXTO_LLENO = (
 )
 MENSAJE_NO_EJECUTADA = "No se ejecutó: la respuesta del modelo se cortó antes de terminar."
 # Para la analista, al resolver una tarjeta cuando todavía quedan otras (D79).
+MENSAJE_ESPERANDO_UNA = "Listo. Queda 1 confirmación por resolver; cuando la resuelva, sigo."
 MENSAJE_ESPERANDO = (
     "Listo. Quedan {cuantas} confirmaciones por resolver; cuando las resuelva todas, sigo."
+)
+# Lo que se agrega del lado de la analista cuando resolvió la última tarjeta con los
+# botones. Por qué: la API exige que un mensaje de sistema vaya DESPUÉS de un mensaje del
+# usuario, y aquí lo anterior es la respuesta del modelo (sin esto, la API responde 400).
+# Solo describe lo que pasó en la pantalla; las decisiones van en el aviso del sistema.
+MENSAJE_RESOLVIO_TARJETAS = (
+    "[Acción en pantalla: la analista resolvió las tarjetas de confirmación con los botones.]"
 )
 MENSAJE_NO_ENCONTRADA = (
     "La confirmación «{id}» ya no está pendiente: se resolvió o se canceló antes."
@@ -214,8 +222,13 @@ class Agente:
             self._rechazar(pendiente, sesion, llamadas)
 
         if sesion.pendientes:
-            texto = MENSAJE_ESPERANDO.format(cuantas=len(sesion.pendientes))
+            cuantas = len(sesion.pendientes)
+            texto = (
+                MENSAJE_ESPERANDO_UNA if cuantas == 1 else MENSAJE_ESPERANDO.format(cuantas=cuantas)
+            )
             return self._turno(sesion, texto, "esperando_aprobacion", llamadas, Uso())
+        # Ya no quedan tarjetas: el modelo recibe las decisiones y sigue (D78, D79).
+        sesion.agregar_del_usuario(Mensaje.del_usuario(MENSAJE_RESOLVIO_TARJETAS))
         return self._continuar(sesion, llamadas)
 
     # --- El bucle ----------------------------------------------------------------------
