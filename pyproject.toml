@@ -7,20 +7,23 @@ version = "0.1.0"
 description = "Agente conversacional que registra los contratos vigentes a partir del buzón de contratos."
 requires-python = ">=3.12"
 # Dependencias que usa el programa al ejecutarse. Cada una se agrega en el paso que la
-# necesita (FastAPI y otras vendrán después).
+# necesita (D9).
 dependencies = [
     "anthropic>=2.17",        # SDK oficial de Claude, detrás del adaptador (Paso 11)
+    "fastapi>=0.115",         # la API HTTP del agente (Paso 16)
     "jinja2>=3.1",            # plantilla del reporte out/alertas.md (Paso 9)
     "pydantic>=2.9",          # modelos de datos y validación (Paso 1)
     "pydantic-settings>=2.6", # configuración desde variables de entorno y .env (Paso 1)
     "pyyaml>=6.0",            # leer config/reglas.yaml (Paso 5)
     "rapidfuzz>=3.14.7",      # similitud del objeto entre dos contratos (Paso 7, RN2)
     "structlog>=24.4",        # logs estructurados en JSON (Paso 3)
+    "uvicorn>=0.32",          # el servidor que corre la API (Paso 16)
 ]
 
 [dependency-groups]
 # Dependencias solo para desarrollar: no van al contenedor de producción.
 dev = [
+    "httpx>=0.28",  # lo usa el TestClient de FastAPI en las pruebas de la API (Paso 16)
     "mypy>=1.13",   # revisión de tipos
     "pytest>=8.3",  # pruebas
     "ruff>=0.8",    # estilo y errores comunes
@@ -54,3 +57,6 @@ files = ["src", "scripts", "tests"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# Un aviso de una librería ajena (la telemetría de FastAPI usa un módulo de OpenTelemetry
+# que cambiará de nombre). No es de nuestro código y la telemetría está apagada (Paso 16).
+filterwarnings = ["ignore:The opentelemetry._logs module is deprecated:DeprecationWarning"]

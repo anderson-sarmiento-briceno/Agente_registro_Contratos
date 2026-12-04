@@ -160,13 +160,16 @@ def _leer_correo(ctx: Contexto, mensaje_id: str) -> Correo:
     return lectura.datos[0]
 
 
-def _maestro_vigente(ctx: Contexto) -> list[FilaMaestro]:
+def maestro_vigente(ctx: Contexto) -> list[FilaMaestro]:
     """El maestro con el que se compara: la copia de trabajo de out/sharepoint/ si ya
     existe (ahí quedan los registros de esta sesión, Paso 8) y, si no, el original de
     datos/, que nunca se modifica (RN6).
 
     Un maestro con filas dañadas detiene la herramienta: si se saltara una fila, un
-    contrato que ya existe parecería nuevo."""
+    contrato que ya existe parecería nuevo.
+
+    Es pública porque también la usa la API para descargar el reporte de alertas de una
+    conversación (Paso 16), sin pasar por el modelo."""
     copia = ctx.ruta_out(CARPETA_SHAREPOINT, ARCHIVO_MAESTRO)
     lectura = leer_maestro(ctx.raiz, copia if copia.exists() else None)
     if lectura.errores:
@@ -227,7 +230,7 @@ def extraer(args: ExtraerArgs, ctx: Contexto) -> Resultado[ResultadoExtraccion]:
 
     # 2. Números ya usados, por si hay que generar un AUTO-<año>-<secuencia> (RN3).
     carpeta = ctx.ruta_out(CARPETA_EXTRACCIONES)
-    ids_usados = {fila.id_contrato for fila in _maestro_vigente(ctx)}
+    ids_usados = {fila.id_contrato for fila in maestro_vigente(ctx)}
     ids_usados |= ids_en_extracciones(carpeta, excepto=args.mensaje_id)
 
     # 3. La extracción. Un problema del texto se explica con un mensaje claro.
@@ -329,7 +332,7 @@ def _clasificar_mensaje(ctx: Contexto, mensaje_id: str) -> _MensajeClasificado:
     else:
         # 2. La extracción GUARDADA (D3): el modelo no transporta los valores.
         contrato = _extraccion_guardada(ctx, mensaje_id)
-        validacion = clasificar(contrato, _maestro_vigente(ctx), reglas)
+        validacion = clasificar(contrato, maestro_vigente(ctx), reglas)
 
     # 3. El comercial que lo envió (RN10): si no está registrado, se avisa y no bloquea.
     por_email = {c.email.lower(): c for c in leer_comerciales(ctx.raiz).datos}
@@ -649,7 +652,7 @@ def _escribir(
     if contrato is None:  # nuevo y actualización siempre vienen de una extracción
         raise RegistroInvalido("falta la extracción del mensaje")
 
-    maestro = _maestro_vigente(ctx)
+    maestro = maestro_vigente(ctx)
     contenido = _documento(ctx, contrato)
     extension = Path(contrato.adjunto).suffix or ".txt"
     if validacion.clasificacion == "nuevo":
@@ -750,7 +753,7 @@ def _resumir_alertas(resultado: ResultadoAlertas) -> str:
 )
 def alertas(args: AlertasArgs, ctx: Contexto) -> Resultado[ResultadoAlertas]:
     hoy = args.hoy or ctx.hoy  # RN8: la fecha se inyecta, nunca se lee del reloj
-    calculadas = calcular_alertas(_maestro_vigente(ctx), hoy, ctx.reglas())
+    calculadas = calcular_alertas(maestro_vigente(ctx), hoy, ctx.reglas())
     ruta = ctx.ruta_out(ARCHIVO_ALERTAS)
     escribir_texto_seguro(ruta, generar_reporte(calculadas))
     return exito(ResultadoAlertas(guardado_en=ARCHIVO_ALERTAS, alertas=calculadas))
@@ -828,7 +831,7 @@ def consultar_maestro(args: ConsultarArgs, ctx: Contexto) -> Resultado[Resultado
         estado_poliza=args.estado_poliza,
         vence_antes_de=args.vence_antes_de,
     )
-    filas = consultar(_maestro_vigente(ctx), filtro)
+    filas = consultar(maestro_vigente(ctx), filtro)
     avisos = []
     if len(filas) > MAXIMO_FILAS_CONSULTA:
         avisos.append(

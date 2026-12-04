@@ -39,6 +39,12 @@ def aviso_de_fecha(hoy: date) -> str:
     )
 
 
+def nuevo_id_sesion() -> str:
+    """32 caracteres aleatorios, por ejemplo "3f9c…e1" (D98). En la web el id es lo único
+    que separa una conversación de otra, así que no debe poder adivinarse."""
+    return uuid.uuid4().hex
+
+
 @dataclass(frozen=True)
 class ConfirmacionPendiente:
     """Una acción que pidió el modelo y espera a la analista (D76): la tarjeta.
@@ -73,14 +79,17 @@ class Sesion:
         carpeta_out: Path | None = None,
         reloj: Callable[[], datetime] | None = None,
         usuario: str = "analista",
+        sesion_id: str | None = None,
     ) -> "Sesion":
         """Una sesión nueva con un id único. Sin `hoy`, usa la fecha del equipo; sin
         `carpeta_out`, escribe en <raiz>/out (la copia de trabajo de la analista).
-        `usuario` lo da quien abre la sesión (el chat o el servidor), nunca el modelo (D81)."""
+        `usuario` lo da quien abre la sesión (el chat o el servidor), nunca el modelo (D81).
+        `sesion_id` solo lo da la API, que necesita el id antes para armar la carpeta
+        out/sesiones/<id>/ (D95); si no se da, se crea uno nuevo (nuevo_id_sesion)."""
         contexto = Contexto(
             raiz=raiz,
             hoy=hoy or date.today(),
-            sesion_id=uuid.uuid4().hex[:12],
+            sesion_id=sesion_id or nuevo_id_sesion(),
             carpeta_out=carpeta_out,
             usuario=usuario,
             reloj=reloj or (lambda: datetime.now(UTC)),

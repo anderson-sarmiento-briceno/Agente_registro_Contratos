@@ -8,23 +8,38 @@ Está en su propio archivo porque lo usan varias partes (lectura de datos, regla
 procesados, herramientas) y así ninguna depende de otra solo por esto.
 """
 
+from collections.abc import Mapping, Sequence
+
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
+
+# Dónde venía el dato en un pedido a la API ("body", "query"…). No le dice nada a quien
+# lee el error, así que se quita: ("body", "message") → "message".
+PARTES_DEL_PEDIDO = {"body", "query", "path", "header", "cookie"}
 
 
 def describir_error_validacion(error: ValidationError) -> list[str]:
     """Una frase en español por cada campo que falló."""
-    return [_describir_detalle(detalle) for detalle in error.errors(include_url=False)]
+    return describir_detalles(error.errors(include_url=False))
 
 
-def _describir_detalle(detalle: ErrorDetails) -> str:
+def describir_detalles(detalles: Sequence[Mapping[str, object]]) -> list[str]:
+    """Lo mismo, a partir de la lista de errores. La usa la API (Paso 16): FastAPI entrega
+    sus errores de validación como esta lista, con el mismo formato que Pydantic."""
+    return [_describir_detalle(detalle) for detalle in detalles]
+
+
+def _describir_detalle(detalle: ErrorDetails | Mapping[str, object]) -> str:
     # "loc" dice dónde está el campo: ("paises", "CO", "digitos_min") → "paises.CO.digitos_min"
-    campo = ".".join(str(parte) for parte in detalle["loc"])
-    tipo = detalle["type"]
-    ctx = detalle.get("ctx", {})
-    entrada = detalle["input"]
+    loc = detalle.get("loc", ())
+    partes = loc if isinstance(loc, tuple | list) else ()
+    campo = ".".join(str(parte) for parte in partes if parte not in PARTES_DEL_PEDIDO)
+    tipo = str(detalle.get("type", ""))
+    ctx_crudo = detalle.get("ctx")
+    ctx: Mapping[str, object] = ctx_crudo if isinstance(ctx_crudo, Mapping) else {}
+    entrada = detalle.get("input")
     if tipo == "value_error":  # nuestros propios validadores: el mensaje ya está en español
-        texto = str(ctx.get("error", detalle["msg"]))
+        texto = str(ctx.get("error", detalle.get("msg", "")))
     elif tipo == "missing":
         texto = "falta este campo"
     elif tipo == "extra_forbidden":
@@ -60,10 +75,14 @@ def _describir_detalle(detalle: ErrorDetails) -> str:
         texto = "debe ser una lista"
     elif tipo == "dict_type":
         texto = "debe ser una sección con claves y valores"
-    elif tipo == "model_type":
+    elif tipo in ("model_type", "model_attributes_type"):
         texto = "debe ser un objeto con sus campos"
+    elif tipo.startswith("bool"):
+        texto = f"«{entrada}» debe ser true o false"
+    elif tipo == "json_invalid":  # la API recibió un cuerpo que no es JSON
+        texto = "el cuerpo del pedido no es un JSON válido"
     else:  # un caso que no traducimos todavía: se deja el mensaje original
-        texto = detalle["msg"]
+        texto = str(detalle.get("msg", ""))
     return f"{campo}: {texto}" if campo else texto
 
 

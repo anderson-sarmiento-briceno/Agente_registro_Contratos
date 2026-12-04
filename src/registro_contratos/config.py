@@ -50,6 +50,15 @@ class Configuracion(BaseSettings):
     #   estimación: se ajusta con las pruebas reales y en el Paso 19 se suman topes en dólares.
     llm_tope_tokens_sesion: Annotated[int, Field(ge=1_000)] = 400_000
 
+    # La API (Paso 16, D94 y D98).
+    # - Conversaciones abiertas a la vez, en memoria. Si se llena, una nueva recibe 503.
+    api_max_sesiones: Annotated[int, Field(ge=1, le=10_000)] = 50
+    # - Minutos sin uso tras los que una conversación vence y se olvida.
+    api_minutos_sesion: Annotated[int, Field(ge=1, le=24 * 60)] = 120
+    # - Quién confirma en la web, hasta que haya inicio de sesión real (fase posterior).
+    #   Lo pone el servidor, nunca el navegador ni el modelo.
+    api_usuario: Annotated[str, Field(min_length=1, max_length=60)] = "analista"
+
     @field_validator("anthropic_api_key", "llm_esfuerzo", mode="before")
     @classmethod
     def _vacio_es_ausente(cls, valor: object) -> object:
@@ -66,11 +75,19 @@ class Configuracion(BaseSettings):
             return MODELO_POR_DEFECTO
         return valor
 
-    @field_validator("llm_tope_iteraciones", "llm_tope_tokens_sesion", mode="before")
+    @field_validator(
+        "llm_tope_iteraciones",
+        "llm_tope_tokens_sesion",
+        "api_max_sesiones",
+        "api_minutos_sesion",
+        "api_usuario",
+        mode="before",
+    )
     @classmethod
     def _tope_vacio_es_por_defecto(cls, valor: object) -> object:
-        """`LLM_TOPE_ITERACIONES=` vacío usa el valor por defecto (25), en vez de fallar
-        porque "" no es un número. PydanticUseDefault le dice eso a Pydantic."""
+        """`LLM_TOPE_ITERACIONES=` (o cualquiera de estas) vacía usa el valor por defecto,
+        en vez de fallar porque "" no es un número. PydanticUseDefault le dice eso a
+        Pydantic."""
         if isinstance(valor, str) and not valor.strip():
             raise PydanticUseDefault
         return valor

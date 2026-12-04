@@ -30,7 +30,7 @@
 | 13 | Ciclo del agente | F2 | ✅ |
 | 14 | Confirmación humana en el servidor | F2 | ✅ |
 | 15 | Guardarraíles | F2 | ✅ |
-| 16 | API | F2 | ⬜ |
+| 16 | API | F2 | ✅ |
 | 17 | Front de chat | F2 | ⬜ |
 | 18 | Evaluaciones del agente | F3 | ⬜ |
 | 19 | Seguridad y control de costos | F3 | ⬜ |
@@ -329,12 +329,38 @@
   - En total, 537 pruebas.
 - **Hallazgo:** una orden puesta al final de la cláusula OBJETO ni siquiera llega al modelo, porque el objeto se recorta a 200 caracteres (datos mínimos). Por eso la prueba la pone al comienzo, que es el caso difícil.
 - **Lo que no cubre:** los números cortos. El "5 pólizas pendientes" de la prueba real del Paso 14 no se detecta aquí; lo medirá la evaluación del Paso 18.
+- **Prueba real:** procesar el buzón con el modelo real (18 herramientas, 6 llamadas, ≈ US$0,005) dio **cero falsas alarmas**. La respuesta traía valores (350000 → 520000.00), correos y 10 números de contrato, y ninguno se ocultó. Ningún resultado se marcó como orden.
 
 ### Paso 16 · API
 **Objetivo:** exponer el agente por HTTP.
 **Hecho cuando:** FastAPI tiene `POST /api/chat`, `POST /api/confirmations/{id}` (con `session_id`), `GET /api/sessions/{id}`, `GET /api/reportes/alertas` y `GET /api/health` (sin claves), con errores en español, sesiones en memoria con límite y vencimiento, y 503 claro si no hay clave. Pruebas con el modelo falso.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente ya se puede usar por internet (HTTP). Lo mismo que hace el chat de la terminal, ahora lo puede hacer una página web: mandar un mensaje, ver las herramientas que llamó y pulsar Aprobar o Rechazar.
+- **Las rutas** (`api/app.py`):
+  - `POST /api/chat`: un mensaje. Sin `session_id` abre una conversación nueva y devuelve su id. Por ejemplo, «procesa msg-006» devuelve la respuesta, la tabla de herramientas y **las 4 tarjetas** abiertas.
+  - `POST /api/confirmations/conf-3` con `{"session_id": …, "approve": true}`: el botón Aprobar. Solo sirve en la conversación donde nació la tarjeta; en otra, responde 404 y no escribe nada.
+  - `GET /api/sessions/{id}`: lo que vio la analista (sus mensajes, sus botones, las respuestas y las tarjetas abiertas), para volver a pintar la pantalla. No el historial interno del modelo.
+  - `GET /api/reportes/alertas`: descarga el reporte en Markdown, sin usar el modelo. Con `session_id`, el de esa conversación; sin él, el del maestro original.
+  - `GET /api/health`: si el servidor está vivo y si hay modelo. Nunca muestra la clave.
+  - `/docs`: la documentación interactiva que arma FastAPI.
+- **Las conversaciones** (`api/sesiones.py`) viven en la memoria del servidor:
+  - máximo 50 a la vez (`API_MAX_SESIONES`); si se llena, 503 «intente en unos minutos»;
+  - vencen tras 120 minutos sin uso (`API_MINUTOS_SESION`); después, 404 «empiece una conversación nueva»;
+  - un turno a la vez: si llega otro mensaje mientras el modelo piensa (otra pestaña), 409 «espere la respuesta».
+  - Cada una trabaja en su carpeta `out/sesiones/<id>/`: dos analistas no se pisan la copia del maestro.
+- **Quién confirma** lo pone el servidor (`API_USUARIO`, por defecto "analista"). Si el navegador manda un campo `user`, se rechaza.
+- **El id de la conversación** ahora tiene 32 caracteres al azar: es lo único que separa una conversación de otra, así que no debe poder adivinarse.
+- **Sin clave**, el servidor arranca igual: el chat y los botones responden 503 «falta configurar la clave del modelo en el servidor», y el reporte y `/api/health` funcionan.
+- **Los errores** salen en español como `{"error": "…"}`. Un dato mal enviado da 422 con el campo y la razón, por ejemplo «message: tiene 4001 caracteres y el máximo es 4000» o «approve: «sí» debe ser true o false». Un error inesperado da 500 sin detalles técnicos.
+- **La telemetría de FastAPI queda apagada:** por defecto toma el cuerpo de cada pedido, que aquí trae datos de contratos.
+- **Pruebas sin gastar** (`tests/unit/test_api.py`, 18 pruebas con el modelo falso):
+  - msg-006 de punta a punta: chat, 4 tarjetas y 4 botones, y CM-2026-03 queda registrado en la carpeta de la conversación;
+  - un "sí" escrito no aprueba;
+  - el límite, el vencimiento y el 409;
+  - el 503 sin clave, los 422 en español y el 500 sin detalles.
+  - En total, 555 pruebas.
+- También se probó el servidor real un momento: arranca, `/api/health` responde sin la clave y `/docs` abre. No se llamó al modelo.
 
 ### Paso 17 · Front de chat
 **Objetivo:** que la analista trabaje desde el navegador.
@@ -456,6 +482,24 @@ Respuesta: texto · herramientas pedidas · motivo de fin · tokens usados
 ```
 
 Cambiar de proveedor es escribir otro adaptador; el ciclo, las herramientas y el dominio no cambian.
+
+*Paso 16:* la **puerta HTTP**. La API no sabe de contratos: recibe el pedido, se lo pasa al agente y devuelve lo que pasó.
+
+```
+navegador (Paso 17) o cualquier programa
+      │  POST /api/chat · POST /api/confirmations/{id} · GET /api/sessions/{id} …
+      ▼
+API (api/app.py, FastAPI)
+      │ valida el pedido (errores en español) · busca la conversación (api/sesiones.py)
+      │ un turno a la vez por conversación · el usuario lo pone el servidor
+      ▼
+Agente.responder (mensaje) / Agente.resolver (botón)  ──▶ herramientas ──▶ dominio
+      │                                                  out/sesiones/<id>/
+      ▼
+JSON: reply · tool_calls (en orden) · confirmations · warnings · usage
+```
+
+`GET /api/reportes/alertas` va directo al dominio, sin pasar por el modelo.
 
 ## B3 · Núcleo determinista: buzón, clasificación, registro y alertas
 **Se alimenta de:** Pasos 4, 5, 7, 8 y 9.
@@ -679,6 +723,15 @@ analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de
 - **Datos mínimos:** el modelo nunca recibe el cuerpo del correo ni el contrato completo (el objeto va recortado a 200 caracteres). Eso ya deja fuera muchas órdenes escondidas.
 - **Límites conocidos:** la lista de frases no cubre todas las formas de escribir una orden, y los números cortos no se revisan. Por eso los dos controles anteriores siguen siendo la defensa principal. Las evaluaciones (Paso 18) medirán el resto.
 
+*Paso 16 · La API:*
+- **La clave no sale nunca:** `/api/health` dice si hay modelo, pero no la clave ni una parte de ella. Sin clave, el chat responde 503 con un mensaje claro.
+- **Una conversación no ve a otra:** el id tiene 32 caracteres al azar; una tarjeta solo se aprueba con el id de su conversación; cada una escribe en su carpeta `out/sesiones/<id>/`.
+- **El navegador no decide quién confirma:** lo pone el servidor. Un campo de más en el pedido (como `user`) se rechaza.
+- **Aprobar es solo `true`:** `"approve": "sí"` o `1` se rechazan, para que nada se apruebe por una conversión automática.
+- **Límites:** mensajes de hasta 4.000 caracteres, 50 conversaciones a la vez y un turno a la vez por conversación. Los topes de gasto en dólares y el acceso con contraseña llegan en el Paso 19.
+- **Errores sin detalles técnicos:** un error inesperado da 500 con un mensaje general; el detalle queda solo en la consola del servidor.
+- **Telemetría apagada:** FastAPI trae OpenTelemetry encendido, que toma el cuerpo de cada pedido. No envía nada si no se configura un destino, pero se apaga para que ningún dato salga del servidor sin decidirlo.
+
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
 **Objetivo:** una página con el canal único, la obligación del comercial, el acuse automático, las excepciones y el escalamiento, el cierre del gap de junio a agosto y el indicador mensual. Incluye quién es el dueño del maestro.
@@ -690,7 +743,7 @@ _por completar_
 _por completar_
 
 ## B11 · Operación y despliegue (README)
-**Se alimenta de:** Pasos 1, 10 y 20.
+**Se alimenta de:** Pasos 1, 10, 13, 16 y 20.
 **Objetivo:** cómo levantarlo en local con un comando, variables de entorno, cómo correr la demo sin modelo y el link de prueba.
 
 *Paso 1:*
@@ -715,6 +768,16 @@ uv run python scripts/chat.py --usuario laura                      # quién conf
 
 Escriba «salir» para terminar. Cada turno muestra las herramientas llamadas en orden, la respuesta y el costo. Si hay una tarjeta de confirmación, el chat la muestra aparte: `a` aprueba, `r` rechaza, Enter la deja abierta.
 
+*Paso 16 · El servidor (la API):*
+
+```powershell
+uv run uvicorn registro_contratos.api.app:app --reload   # http://127.0.0.1:8000/docs
+```
+
+- Sin clave arranca igual: el chat responde 503 y el reporte de alertas funciona.
+- Cada conversación escribe en `out/sesiones/<id>/`. Esas carpetas no se borran solas.
+- Variables nuevas (vacías = por defecto): `API_MAX_SESIONES` (50), `API_MINUTOS_SESION` (120) y `API_USUARIO` ("analista").
+
 *Paso 10 · La demo sin modelo:*
 
 ```powershell
@@ -738,7 +801,7 @@ _por completar_
 _por completar_
 
 ## B14 · Cobertura de historias de usuario
-**Se alimenta de:** Pasos 3 a 14.
+**Se alimenta de:** Pasos 3 a 16.
 **Objetivo:** dejar el estado de cada historia, los pasos que la implementan y lo que falta para producción.
 
 | Historia | Pasos | Estado | Qué falta para producción |
@@ -746,11 +809,11 @@ _por completar_
 | HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados. Paso 12: el prompt le pide al agente buscar el mensaje por el cliente y preguntar si hay más de uno. Paso 13: el ciclo ya ejecuta la herramienta cuando el modelo la pide | Comprobar con el chat real y las evaluaciones (Paso 18) que de verdad lo encuentra. |
 | HU-2 Extraer los datos | 5, 6 | ✅ Paso 6: `contratos_extraer` extrae los campos con confianza y método, maneja otrosíes y contratos marco, y guarda en `out/extracciones/` | Contratos en PDF (F4). Probar con contratos reales para ampliar los patrones (ciudades, formas de escribir fechas y cláusulas). |
 | HU-3 Validar y clasificar | 7 | ✅ Paso 7: `contratos_validar` clasifica con RN1 a RN5, busca primero por número y luego por NIT, devuelve los campos en revisión con su motivo, las diferencias y los avisos (RN9, RN10) | Ajustar el umbral de similitud con contratos reales. Con el tiempo, guardar en el maestro el objeto completo de los contratos viejos, para que la similitud también los reconozca. |
-| HU-4 Confirmar los campos dudosos | 8, 14 | ✅ Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior. Paso 14: el servidor crea la tarjeta, solo Aprobar la ejecuta (doble candado), un "sí" escrito no aprueba y quién confirmó es el usuario de la sesión | Los botones en la web (Pasos 16 y 17). Medir con las evaluaciones (Paso 18) que el modelo no da por hecha una confirmación. |
+| HU-4 Confirmar los campos dudosos | 8, 14 | ✅ Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior. Paso 14: el servidor crea la tarjeta, solo Aprobar la ejecuta (doble candado), un "sí" escrito no aprueba y quién confirmó es el usuario de la sesión. Paso 16: la API devuelve todas las tarjetas abiertas y `POST /api/confirmations/{id}` es el botón; el usuario lo pone el servidor | Los botones en la web (Paso 17) e inicio de sesión real para saber quién confirma. Medir con las evaluaciones (Paso 18) que el modelo no da por hecha una confirmación. |
 | HU-5 Registrar y archivar | 8 | ✅ Paso 8: `contratos_registrar` inserta, actualiza o solo marca; archiva el documento; deja historial y procesados; no duplica | Escribir en el SharePoint real en lugar de la copia (sección 14 del plan). |
 | HU-6 Alertar | 9 | ✅ Paso 9: `contratos_alertas` escribe `out/alertas.md` con 5 secciones (vencen, pólizas pendientes, registrados desde el corte, vencidos, sin comercial), con `hoy` inyectable y prueba *golden* | Que la gerencia confirme el umbral de 60 días (pregunta 18.3, n.º 5). Enviar el reporte por correo cada semana (C4). |
 | HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas. Paso 12: el prompt le indica al agente usarla para las preguntas sobre el maestro | Comprobar con el chat real y las evaluaciones (Paso 18) que traduce bien la pregunta a los filtros. |
-| HU-8 Manejo de errores | 3, 11, 13 | ✅ Paso 3: ninguna herramienta lanza excepciones y los errores son claros. Paso 11: cada error del modelo llega en español y dice si conviene reintentar. Paso 13: el ciclo devuelve al modelo el error de una herramienta y le muestra a la analista el del modelo, sin cerrar la sesión; topes por turno y por sesión | Mostrar esos avisos en la web (Paso 17) y medir con las evaluaciones (Paso 18) que el agente sigue con el lote tras un error. |
+| HU-8 Manejo de errores | 3, 11, 13 | ✅ Paso 3: ninguna herramienta lanza excepciones y los errores son claros. Paso 11: cada error del modelo llega en español y dice si conviene reintentar. Paso 13: el ciclo devuelve al modelo el error de una herramienta y le muestra a la analista el del modelo, sin cerrar la sesión; topes por turno y por sesión. Paso 16: la API responde cada error en español (422 con el campo, 404, 409, 503 sin clave, 500 sin detalles técnicos) | Mostrar esos avisos en la web (Paso 17) y medir con las evaluaciones (Paso 18) que el agente sigue con el lote tras un error. |
 | HU-9 Trazabilidad | 3, 8 | ✅ Paso 3: `out/log.jsonl` sin datos personales. Paso 8: `historial.jsonl` con cada cambio y las confirmaciones guardadas en la extracción | Conservar el historial fuera del contenedor (Paso 20). |
 
 ## B15 · Decisiones y trade-offs
@@ -842,6 +905,15 @@ _por completar_
 | D88 | El log guarda **cuántos** datos ocultó un guardarraíl y de qué tipo, nunca el valor ni la frase (aprobado). | Guardar el valor para auditar. | Podría ser un dato del contrato o del correo. | 15 |
 | D89 | El correo malicioso (msg-007) se arma en una **copia temporal** de `datos/`; además se prueba que los 6 mensajes reales no dan falsas alarmas (aprobado). | Agregarlo a `datos/`. | `datos/` no se modifica. | 15 |
 | D90 | Prompt **v3**: qué hacer con `aviso_de_seguridad` (aprobado). | Dejarlo igual. | El prompt ya decía que el contenido externo es dato, pero no nombraba el campo. | 15 |
+| D91 | Las claves del JSON van **en inglés**, como en el plan; el código y los textos, en español (aprobado). | Todo en español. | Es lo habitual en una API y lo que espera quien la use desde otro programa. | 16 |
+| D92 | La respuesta trae **todas las tarjetas abiertas** (`confirmations: [{id, tool, card}]`) y `needs_confirmation` (aprobado). | Un solo `confirmation_id`, como decía el plan. | msg-006 abre 4 tarjetas en un turno; con un solo id, el front no podría mostrarlas. | 16 |
+| D93 | **Sin streaming** (SSE): la respuesta llega completa (aprobado). | Enviar el texto mientras se escribe. | Las herramientas son las que tardan, no el texto; el indicador "pensando" del Paso 17 alcanza y es mucho más simple. | 16 |
+| D94 | Conversaciones **en memoria**: 50 a la vez, vencen a los 120 minutos sin uso, un turno a la vez (503, 404 y 409, en español) (aprobado). | Guardarlas en disco o en una base de datos. | Alcanza para el piloto; guardarlas fuera es parte de escalar (Parte C). | 16 |
+| D95 | Cada conversación trabaja en **`out/sesiones/<id>/`**; `chat.py` sigue usando `out/`; las carpetas no se borran al vencer (aprobado). | Que todas compartan `out/`. | Dos analistas a la vez se pisarían la copia del maestro. Cuánto tiempo guardarlas se decide en el Paso 20. | 16 |
+| D96 | `GET /api/sessions/{id}` devuelve **lo que vio la analista**, no el historial del modelo (aprobado). | Devolver el historial completo. | El historial trae resultados en JSON, avisos del sistema y razonamiento: no sirve para pintar la pantalla y mostraría más datos de los necesarios. | 16 |
+| D97 | **Sin clave el servidor arranca**: chat y botones dan 503 con un mensaje claro; el reporte y `/api/health` funcionan (aprobado). | No arrancar sin clave. | El núcleo funciona sin modelo (principio 9) y el error se entiende desde el navegador. | 16 |
+| D98 | Quién confirma lo pone el **servidor** (`API_USUARIO`); el id de la conversación tiene **32 caracteres al azar** (aprobado). | Que lo mande el navegador; el id corto de 12. | El navegador podría mandar cualquier nombre; un id corto es más fácil de adivinar. | 16 |
+| D99 | Errores como `{"error": "…"}` en español; 422 con el campo y la razón; 500 sin detalles técnicos; mensajes de hasta 4.000 caracteres (aprobado). | Los errores en inglés que trae FastAPI. | La analista y el front deben entender el error; los detalles técnicos podrían mostrar datos internos. | 16 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -878,6 +950,9 @@ _por completar_
 - *(Paso 14)* Una sesión la usa una sola analista; el usuario se fija al abrirla y no cambia.
 - *(Paso 15)* Un correo, un número largo o un número de contrato que aparece en algún resultado de la sesión se considera verificado, aunque el modelo lo use en otro contexto. El guardarraíl revisa de dónde salió el dato, no si está bien usado.
 - *(Paso 15)* Las frases de orden se buscan en español y en inglés; otros idiomas no se revisan.
+- *(Paso 16)* La fecha de hoy de una conversación web es la del servidor al abrirla.
+- *(Paso 16)* Sin `session_id`, el reporte de alertas usa el maestro original de `datos/` y la fecha de hoy del servidor: lo registrado en las conversaciones no aparece ahí.
+- *(Paso 16)* Si el servidor se reinicia, las conversaciones abiertas se pierden; lo ya registrado en `out/sesiones/` se conserva.
 - *(Paso 14)* Si la analista aprueba una tarjeta y la herramienta falla al ejecutarse (por ejemplo, porque el mensaje ya se registró), no se reintenta: el modelo recibe el error en el aviso y se lo explica.
 
 ## B17 · Riesgos para producción
@@ -906,6 +981,7 @@ _por completar_
 | 13 | Claude Code | Sesión, ciclo con topes, aviso de la fecha, línea del log por llamada al modelo, `scripts/chat.py` y pruebas con el modelo falso. | Un guion en "–" para "no ejecutada": el estilo lo rechaza por confundirse con un guion normal; se usó "○". Pruebas del chat que habrían escrito en el `out/` real del proyecto; ahora usan una copia temporal. Una prueba que esperaba "6 mensajes" cuando la frase real del log dice "6 pendientes". |
 | 14 | Claude Code | Tarjetas, candado de un solo uso, `resolver`, avisos del sistema, cancelación, `--usuario` en el chat, prompt v2 y pruebas con el modelo falso. | Validar la tarjeta con un código aparte: habría podido aceptar algo que la herramienta después rechaza; la tarjeta y la herramienta usan la misma función. Una prueba que tenía "prompt v1" escrito a mano; ahora lee la versión real. Poner el aviso del sistema justo después de la respuesta del modelo: las pruebas con el modelo falso no lo detectaron y la API real lo rechazó (400). Se corrigió y se agregó la regla al verificador del historial. |
 | 15 | Claude Code | Revisión de valores en la respuesta, detección de frases que parecen órdenes, línea del log, correo malicioso de prueba y prueba de falsas alarmas con los 6 mensajes. | Una prueba que ponía la orden al final del objeto y esperaba que se marcara: el objeto se recorta a 200 caracteres y la orden nunca llegaba al modelo. Se movió al comienzo, que es el caso difícil. Unos guiones largos (–) que el estilo rechaza. |
+| 16 | Claude Code | Rutas de FastAPI, conversaciones en memoria, errores en español, pruebas con el TestClient (incluido el 409 con un pedido en medio de otro) y revisión de la telemetría que trae FastAPI. | Dos piezas a medio escribir en el primer borrador de `app.py` (una función de costo vacía y otra sin implementar); se quitaron antes de probar. Pasarle la configuración de prueba a `Configuracion` con `**valores`: mypy lo rechazó; se usa `model_copy`. Dejar la telemetría con sus valores de fábrica: toma el cuerpo de cada pedido. |
 
 ---
 

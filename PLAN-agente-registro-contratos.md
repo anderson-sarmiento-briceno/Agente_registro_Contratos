@@ -551,11 +551,11 @@ El prompt se **versiona** y cada cambio se valida con las evaluaciones (sección
 
 | Método | Ruta | Cuerpo / respuesta |
 |---|---|---|
-| `POST` | `/api/chat` | `{session_id, message}` → `{reply, tool_calls[], needs_confirmation, confirmation_id?}` o un *stream* SSE |
+| `POST` | `/api/chat` | `{session_id, message}` → `{reply, tool_calls[], needs_confirmation, confirmations[]}`. *(Paso 16: todas las tarjetas abiertas en vez de un solo `confirmation_id`, D92; sin stream SSE, D93.)* |
 | `POST` | `/api/confirmations/{id}` | `{session_id, approve: bool}` → ejecuta o cancela la acción pendiente. El `session_id` evita que alguien apruebe la confirmación de otra conversación adivinando su id. |
 | `GET` | `/api/sessions/{id}` | Historial de la sesión |
-| `GET` | `/api/reportes/alertas?session_id=…` | El último `alertas.md` de la sesión, para descargarlo |
-| `GET` | `/api/health` | `{ok, provider, model}`, sin exponer claves |
+| `GET` | `/api/reportes/alertas?session_id=…` | El `alertas.md` de la sesión, para descargarlo. *(Paso 16: se calcula al pedirlo, así siempre está al día; sin `session_id`, el del maestro original.)* |
+| `GET` | `/api/health` | `{ok, provider, model}`, sin exponer claves. *(Paso 16: también `llm_disponible`, D97.)* |
 
 La documentación OpenAPI se genera sola en `/docs` gracias a FastAPI.
 

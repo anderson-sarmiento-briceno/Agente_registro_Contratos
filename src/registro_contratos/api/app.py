@@ -1,0 +1,380 @@
+"""La API HTTP del agente, con FastAPI (Paso 16).
+
+Rutas:
+    POST /api/chat                      un mensaje de la analista → el turno del agente
+    POST /api/confirmations/{id}        el botón Aprobar o Rechazar de una tarjeta
+    GET  /api/sessions/{id}             lo que vio la analista en esa conversación (D96)
+    GET  /api/reportes/alertas          descarga el reporte de alertas en Markdown
+    GET  /api/health                    ¿está vivo el servidor? ¿hay modelo?
+    GET  /docs                          la documentación interactiva que arma FastAPI
+
+Cómo se usa:
+    uv run uvicorn registro_contratos.api.app:app --reload
+
+Decisiones (D91 a D99):
+- Sin clave del modelo el servidor arranca igual (D97): el chat y los botones responden
+  503 con un mensaje claro, y el reporte de alertas y /api/health funcionan.
+- Quién confirma lo pone el SERVIDOR (API_USUARIO), nunca el navegador ni el modelo (D98).
+- Cada conversación trabaja en su carpeta out/sesiones/<id>/ (D95): dos analistas no se
+  pisan la copia del maestro.
+- Todo error sale en español como {"error": "..."} (D99); un error inesperado, sin detalles
+  técnicos (esos quedan en la consola del servidor).
+
+Por qué las rutas son `def` y no `async def`: el agente llama al modelo y escribe archivos
+de forma bloqueante. FastAPI ejecuta las rutas `def` en hilos aparte, así un turno largo no
+detiene a los demás pedidos.
+"""
+
+import logging
+import time
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
+from datetime import date
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import FastAPI, Query, Request
+from fastapi import Path as RutaParam  # "Path" ya es la ruta de archivos (pathlib)
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from starlette.exceptions import HTTPException
+
+import registro_contratos.herramientas.contratos  # noqa: F401  (registra las herramientas)
+from registro_contratos.agente.ciclo import Agente, Topes
+from registro_contratos.agente.instrucciones import Instrucciones, cargar_instrucciones
+from registro_contratos.agente.llm.adaptador import AdaptadorLLM
+from registro_contratos.agente.llm.costos import costo_aproximado
+from registro_contratos.agente.llm.proveedor_anthropic import ProveedorAnthropic
+from registro_contratos.agente.llm.tipos import ErrorLLM
+from registro_contratos.agente.sesion import Sesion, nuevo_id_sesion
+from registro_contratos.api.esquemas import (
+    MAXIMO_CARACTERES_ID,
+    EntradaConversacion,
+    EstadoSesion,
+    PedidoChat,
+    PedidoConfirmacion,
+    RespuestaTurno,
+    Salud,
+    UsoApi,
+    respuesta_de_turno,
+    tarjetas,
+)
+from registro_contratos.api.sesiones import (
+    AlmacenSesiones,
+    Conversacion,
+    SesionNoEncontrada,
+    SesionOcupada,
+    SinCupo,
+)
+from registro_contratos.config import RAIZ_PROYECTO, Configuracion
+from registro_contratos.dominio.alertas import calcular_alertas, generar_reporte
+from registro_contratos.dominio.lectura import leer_maestro
+from registro_contratos.dominio.modelos import FilaMaestro
+from registro_contratos.dominio.validacion import describir_detalles
+from registro_contratos.herramientas.contexto import CARPETA_SALIDA, Contexto
+from registro_contratos.herramientas.contratos import maestro_vigente
+from registro_contratos.herramientas.errores import ErrorHerramienta
+
+registro_log = logging.getLogger(__name__)
+
+CARPETA_SESIONES = "sesiones"  # out/sesiones/<id>/ (D95)
+
+# --- Mensajes de error (D99) -----------------------------------------------------------
+MENSAJE_SIN_CLAVE = (
+    "Falta configurar la clave del modelo en el servidor (ANTHROPIC_API_KEY en el archivo "
+    ".env). Mientras tanto, el reporte de alertas sí funciona."
+)
+MENSAJE_SIN_CUPO = (
+    "El servidor ya tiene el máximo de {maximo} conversaciones abiertas. Intente de nuevo "
+    "en unos minutos."
+)
+MENSAJE_SESION_NO_ENCONTRADA = (
+    "Esa conversación no existe o venció por inactividad. Empiece una conversación nueva: "
+    "lo que ya quedó registrado se conserva."
+)
+MENSAJE_SESION_OCUPADA = (
+    "Esta conversación todavía está atendiendo el mensaje anterior. Espere la respuesta y "
+    "vuelva a intentarlo."
+)
+MENSAJE_CONFIRMACION_NO_PENDIENTE = (
+    "La confirmación «{id}» no está pendiente en esta conversación: ya se resolvió, se "
+    "canceló o no existe."
+)
+MENSAJE_DATOS_NO_VALIDOS = "Hay datos no válidos en el pedido."
+MENSAJE_RUTA_NO_EXISTE = "Esa dirección no existe en la API."
+MENSAJE_METODO_NO_PERMITIDO = "Esa dirección no acepta ese método."
+MENSAJE_ERROR_INESPERADO = (
+    "Ocurrió un error inesperado en el servidor. Intente de nuevo; si se repite, avise al "
+    "equipo técnico."
+)
+MENSAJE_REPORTE_FALLO = "No se pudo generar el reporte de alertas: {error}"
+
+# Texto de las acciones de la analista en la transcripción (D96).
+TEXTO_APROBO = "Aprobó {id}: {tarjeta}"
+TEXTO_RECHAZO = "Rechazó {id}: {tarjeta}"
+
+
+class ErrorApi(HTTPException):
+    """Un error que se le explica a quien llamó: código HTTP y mensaje en español."""
+
+    def __init__(self, codigo: int, mensaje: str) -> None:
+        super().__init__(status_code=codigo, detail=mensaje)
+
+
+def crear_app(
+    *,
+    config: Configuracion | None = None,
+    adaptador: AdaptadorLLM | None = None,
+    instrucciones: Instrucciones | None = None,
+    raiz: Path = RAIZ_PROYECTO,
+    hoy: Callable[[], date] = date.today,
+    reloj_sesiones: Callable[[], float] = time.monotonic,
+) -> FastAPI:
+    """Arma la aplicación. Sin argumentos usa el .env, el modelo real y el proyecto.
+
+    Las pruebas pasan un ModeloFalso (`adaptador`), una copia temporal del proyecto (`raiz`),
+    una fecha fija (`hoy`) y un reloj que pueden adelantar (`reloj_sesiones`)."""
+    config = config or Configuracion()
+    instrucciones = instrucciones or cargar_instrucciones()
+    if adaptador is None:
+        try:
+            adaptador = ProveedorAnthropic.desde_configuracion(config)
+        except ErrorLLM:
+            # D97: sin clave el servidor arranca igual; el chat responderá 503.
+            registro_log.warning("Sin clave del modelo: el chat responderá 503.")
+            adaptador = None
+    agente = (
+        Agente(
+            adaptador=adaptador,
+            instrucciones=instrucciones,
+            topes=Topes.desde_configuracion(config),
+        )
+        if adaptador is not None
+        else None
+    )
+    modelo = adaptador.modelo if adaptador is not None else config.llm_modelo
+    # "anthropic" es el proveedor configurado (aunque falte la clave); "otro" solo aparece en
+    # las pruebas, que usan el modelo falso.
+    es_anthropic = adaptador is None or isinstance(adaptador, ProveedorAnthropic)
+    proveedor = "anthropic" if es_anthropic else "otro"
+    almacen = AlmacenSesiones(
+        maximo=config.api_max_sesiones,
+        minutos=config.api_minutos_sesion,
+        reloj=reloj_sesiones,
+    )
+    carpeta_sesiones = raiz / CARPETA_SALIDA / CARPETA_SESIONES
+
+    app = FastAPI(
+        title="Registro de Contratos Vigentes",
+        description=(
+            "API del agente que registra los contratos del buzón. Los textos van en español; "
+            "las claves del JSON, en inglés."
+        ),
+        version="0.1.0",
+        # FastAPI trae telemetría (OpenTelemetry) encendida: no envía nada si nadie configura
+        # un destino, pero sí toma el cuerpo de cada pedido, que aquí lleva datos de
+        # contratos. Se apaga para que nada salga del servidor sin decidirlo (los costos y
+        # la trazabilidad van en out/log.jsonl; la observabilidad externa es del Paso 19).
+        telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
+    )
+    _instalar_manejo_de_errores(app)
+
+    # --- Ayudas internas (usan lo de arriba) ------------------------------------------
+    def agente_disponible() -> Agente:
+        if agente is None:
+            raise ErrorApi(503, MENSAJE_SIN_CLAVE)
+        return agente
+
+    def nueva_sesion() -> Sesion:
+        sesion_id = nuevo_id_sesion()
+        return Sesion.nueva(
+            hoy=hoy(),
+            raiz=raiz,
+            carpeta_out=carpeta_sesiones / sesion_id,
+            usuario=config.api_usuario,  # D98: lo pone el servidor
+            sesion_id=sesion_id,
+        )
+
+    def abrir(sesion_id: str) -> Conversacion:
+        try:
+            return almacen.obtener(sesion_id)
+        except SesionNoEncontrada:
+            raise ErrorApi(404, MENSAJE_SESION_NO_ENCONTRADA) from None
+
+    @contextmanager
+    def turno_de(conversacion: Conversacion) -> Iterator[None]:
+        """Reserva la conversación para UN turno; si ya hay otro en curso, 409 (D94)."""
+        with ExitStack() as pila:
+            try:
+                pila.enter_context(almacen.turno(conversacion))
+            except SesionOcupada:
+                raise ErrorApi(409, MENSAJE_SESION_OCUPADA) from None
+            yield
+
+    # --- Rutas ------------------------------------------------------------------------
+    @app.post("/api/chat", response_model=RespuestaTurno, tags=["chat"])
+    def chat(pedido: PedidoChat) -> RespuestaTurno:
+        """Un mensaje de la analista. Sin `session_id` se abre una conversación nueva.
+        Un mensaje nuevo cancela las tarjetas abiertas (D80): escribir "sí" no aprueba."""
+        el_agente = agente_disponible()
+        if pedido.session_id is None:
+            try:
+                conversacion = almacen.crear(nueva_sesion)
+            except SinCupo:
+                raise ErrorApi(
+                    503, MENSAJE_SIN_CUPO.format(maximo=config.api_max_sesiones)
+                ) from None
+        else:
+            conversacion = abrir(pedido.session_id)
+        sesion = conversacion.sesion
+        with turno_de(conversacion):
+            conversacion.transcripcion.append(
+                EntradaConversacion(role="analyst", action="message", text=pedido.message)
+            )
+            turno = el_agente.responder(sesion, pedido.message)
+            respuesta = respuesta_de_turno(
+                sesion.id, turno, costo_aproximado(modelo, turno.uso)
+            )
+            conversacion.transcripcion.append(_entrada_del_agente(respuesta))
+        return respuesta
+
+    @app.post(
+        "/api/confirmations/{confirmation_id}", response_model=RespuestaTurno, tags=["chat"]
+    )
+    def confirmar(
+        confirmation_id: Annotated[str, RutaParam(min_length=1, max_length=20)],
+        pedido: PedidoConfirmacion,
+    ) -> RespuestaTurno:
+        """El botón Aprobar (`approve: true`) o Rechazar (`approve: false`) de una tarjeta.
+        Solo funciona con el `session_id` de la conversación donde nació la tarjeta."""
+        el_agente = agente_disponible()
+        conversacion = abrir(pedido.session_id)
+        sesion = conversacion.sesion
+        with turno_de(conversacion):
+            # Se revisa DENTRO del turno: si dos clics llegan juntos, el segundo ya no la ve.
+            pendiente = next((p for p in sesion.pendientes if p.id == confirmation_id), None)
+            if pendiente is None:
+                raise ErrorApi(404, MENSAJE_CONFIRMACION_NO_PENDIENTE.format(id=confirmation_id))
+            plantilla = TEXTO_APROBO if pedido.approve else TEXTO_RECHAZO
+            conversacion.transcripcion.append(
+                EntradaConversacion(
+                    role="analyst",
+                    action="approve" if pedido.approve else "reject",
+                    confirmation_id=pendiente.id,
+                    text=plantilla.format(id=pendiente.id, tarjeta=pendiente.tarjeta),
+                )
+            )
+            turno = el_agente.resolver(sesion, confirmation_id, aprobar=pedido.approve)
+            respuesta = respuesta_de_turno(
+                sesion.id, turno, costo_aproximado(modelo, turno.uso)
+            )
+            conversacion.transcripcion.append(_entrada_del_agente(respuesta))
+        return respuesta
+
+    @app.get("/api/sessions/{session_id}", response_model=EstadoSesion, tags=["chat"])
+    def ver_sesion(
+        session_id: Annotated[str, RutaParam(min_length=1, max_length=MAXIMO_CARACTERES_ID)],
+    ) -> EstadoSesion:
+        """Lo que vio la analista (D96): sus mensajes y botones, las respuestas con su tabla
+        de herramientas y las tarjetas abiertas. No el historial interno del modelo."""
+        conversacion = abrir(session_id)
+        sesion = conversacion.sesion
+        pendientes = tarjetas(sesion.pendientes)
+        return EstadoSesion(
+            session_id=sesion.id,
+            user=sesion.usuario,
+            today=sesion.hoy,
+            transcript=list(conversacion.transcripcion),
+            confirmations=pendientes,
+            needs_confirmation=bool(pendientes),
+            usage=UsoApi.desde(sesion.uso, costo_aproximado(modelo, sesion.uso)),
+        )
+
+    @app.get("/api/reportes/alertas", tags=["reportes"])
+    def descargar_alertas(
+        session_id: Annotated[
+            str | None, Query(min_length=1, max_length=MAXIMO_CARACTERES_ID)
+        ] = None,
+    ) -> Response:
+        """El reporte de alertas en Markdown, para descargar. No usa el modelo.
+
+        Con `session_id`: el maestro de esa conversación (con lo que registró) y su fecha.
+        Sin él: el maestro original de datos/ y la fecha de hoy del servidor. No escribe
+        nada: solo calcula y devuelve el texto."""
+        try:
+            if session_id is not None:
+                ctx = abrir(session_id).sesion.contexto
+                maestro = maestro_vigente(ctx)
+            else:
+                ctx = Contexto(raiz=raiz, hoy=hoy())
+                maestro = _maestro_original(raiz)
+            texto = generar_reporte(calcular_alertas(maestro, ctx.hoy, ctx.reglas()))
+        except ErrorHerramienta as error:
+            registro_log.error("No se pudo generar el reporte de alertas: %s", error)
+            raise ErrorApi(500, MENSAJE_REPORTE_FALLO.format(error=error)) from None
+        return Response(
+            content=texto,
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="alertas-{ctx.hoy}.md"'},
+        )
+
+    @app.get("/api/health", response_model=Salud, tags=["servidor"])
+    def salud() -> Salud:
+        """¿Está vivo el servidor y hay modelo? Nunca muestra la clave."""
+        return Salud(
+            ok=True, provider=proveedor, model=modelo, llm_disponible=agente is not None
+        )
+
+    return app
+
+
+# --- Piezas sueltas ---------------------------------------------------------------------
+def _entrada_del_agente(respuesta: RespuestaTurno) -> EntradaConversacion:
+    """La respuesta del agente como línea de la transcripción."""
+    return EntradaConversacion(
+        role="agent",
+        text=respuesta.reply,
+        reason=respuesta.reason,
+        tool_calls=list(respuesta.tool_calls),
+        warnings=list(respuesta.warnings),
+    )
+
+
+def _maestro_original(raiz: Path) -> list[FilaMaestro]:
+    """El maestro de datos/ (solo lectura). Con filas dañadas no se arma el reporte: un
+    reporte al que le faltan contratos sería engañoso."""
+    lectura = leer_maestro(raiz)
+    if lectura.errores:
+        detalle = "; ".join(f"{p.archivo}: {p.mensaje}" for p in lectura.errores)
+        raise ErrorHerramienta(f"el maestro tiene errores ({detalle})")
+    return lectura.datos
+
+
+def _instalar_manejo_de_errores(app: FastAPI) -> None:
+    """Todo error sale como {"error": "..."} en español (D99)."""
+
+    @app.exception_handler(HTTPException)
+    def _http(_: Request, error: HTTPException) -> JSONResponse:
+        mensaje = str(error.detail)
+        if error.status_code == 404 and mensaje == "Not Found":
+            mensaje = MENSAJE_RUTA_NO_EXISTE
+        elif error.status_code == 405:
+            mensaje = MENSAJE_METODO_NO_PERMITIDO
+        return JSONResponse({"error": mensaje}, status_code=error.status_code)
+
+    @app.exception_handler(RequestValidationError)
+    def _validacion(_: Request, error: RequestValidationError) -> JSONResponse:
+        # Una frase por campo, por ejemplo "message: tiene 4100 caracteres y el máximo es 4000".
+        return JSONResponse(
+            {"error": MENSAJE_DATOS_NO_VALIDOS, "details": describir_detalles(error.errors())},
+            status_code=422,
+        )
+
+    @app.exception_handler(Exception)
+    def _inesperado(_: Request, error: Exception) -> JSONResponse:
+        # El detalle técnico va a la consola del servidor, nunca a quien llamó.
+        registro_log.exception("Error inesperado en la API", exc_info=error)
+        return JSONResponse({"error": MENSAJE_ERROR_INESPERADO}, status_code=500)
+
+
+app = crear_app()
