@@ -38,7 +38,7 @@ def test_muestra_la_herramienta_que_pide_el_modelo(
     [envio] = falso.envios
     assert envio.sistema == cargar_instrucciones().texto
     assert [m.rol for m in envio.mensajes] == ["usuario"]
-    assert "Instrucciones: prompt v1" in salida
+    assert f"Instrucciones: {cargar_instrucciones().version}" in salida
 
 
 def test_acepta_otra_pregunta(script: ModuleType) -> None:

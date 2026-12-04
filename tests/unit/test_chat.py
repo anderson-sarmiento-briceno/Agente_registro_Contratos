@@ -36,34 +36,67 @@ def _teclado(*lineas: str) -> Callable[[str], str]:
     return leer
 
 
-def test_muestra_la_tabla_de_herramientas_la_respuesta_y_el_costo(
-    chat: ModuleType, raiz_copia: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    falso = ModeloFalso(
+ACEPTAR_VALOR: dict[str, object] = {
+    "mensaje_id": "msg-006", "campo": "valor", "decision": "aceptar"
+}
+TARJETA = "Se confirmará «0» en valor de CM-2026-03 (msg-006), el valor propuesto."
+
+
+def _con_tarjeta(*despues: str) -> ModeloFalso:
+    """Un guion que extrae msg-006, pide confirmar el valor (una tarjeta) y responde; luego,
+    lo que responda el modelo después."""
+    return ModeloFalso(
         [
             pide("contratos_leer_buzon"),
-            pide("contratos_confirmar_campo", {"mensaje_id": "msg-006", "campo": "valor",
-                                               "decision": "aceptar"}),
-            responde("Hay 6 mensajes. El valor espera su aprobación."),
+            pide("contratos_extraer", {"mensaje_id": "msg-006"}),
+            pide("contratos_confirmar_campo", ACEPTAR_VALOR),
+            responde("El valor espera su aprobación."),
+            *[responde(texto) for texto in despues],
         ]
     )
+
+
+def test_muestra_la_tabla_la_tarjeta_y_aprueba_con_la_tecla_a(
+    chat: ModuleType, raiz_copia: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    falso = _con_tarjeta("Quedó confirmado el valor.")
     codigo = chat.main(
-        ["--hoy", "2026-09-03"], adaptador=falso, leer=_teclado("¿Qué hay?", "salir"),
+        ["--hoy", "2026-09-03", "--usuario", "laura"],
+        adaptador=falso,
+        leer=_teclado("¿Qué hay?", "a", "salir"),
         raiz=raiz_copia,
     )
     salida = capsys.readouterr().out
     assert codigo == 0
-    assert "hoy 2026-09-03" in salida
+    assert "laura · hoy 2026-09-03" in salida
     assert "Trabaja en out/" in salida
     assert '1. ✓ contratos_leer_buzon {}' in salida
     assert "6 pendientes, 5 con contrato" in salida  # la frase del log
-    assert "2. ⏸ contratos_confirmar_campo" in salida
-    assert "esperan aprobación" in salida
-    assert "Agente:\nHay 6 mensajes. El valor espera su aprobación." in salida
-    assert "[turno: 360 tokens" in salida
+    assert "3. ⏸ contratos_confirmar_campo" in salida
+    assert "Agente:\nEl valor espera su aprobación." in salida
+    assert "[turno: 480 tokens" in salida  # 4 llamadas al modelo falso de 120 tokens
+    # La tarjeta, y lo que pasa al aprobarla.
+    assert f"⏸ Confirmación conf-1 (1 abiertas)\n  {TARJETA}" in salida
+    assert "1. ✓ contratos_confirmar_campo" in salida
+    assert "valor: aceptar; quedan en revisión: fecha_inicio" in salida
+    assert "Agente:\nQuedó confirmado el valor." in salida
     assert "Fin de la sesión" in salida
     # Escribió en la copia temporal, no en el proyecto.
     assert (raiz_copia / "out" / "log.jsonl").exists()
+
+
+def test_un_si_en_la_tarjeta_no_aprueba_y_el_mensaje_nuevo_la_cancela(
+    chat: ModuleType, raiz_copia: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    falso = _con_tarjeta("Entendido, no confirmo nada.")
+    chat.main(
+        [], adaptador=falso, leer=_teclado("¿Qué hay?", "sí", "mejor no", "salir"),
+        raiz=raiz_copia,
+    )
+    salida = capsys.readouterr().out
+    assert "Quedan abiertas." in salida
+    assert "1. ⊗ contratos_confirmar_campo" in salida
+    assert "cancelada por un mensaje nuevo (conf-1)" in salida
 
 
 def test_la_salida_debe_estar_dentro_de_out(

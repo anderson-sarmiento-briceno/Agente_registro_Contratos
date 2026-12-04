@@ -1,16 +1,19 @@
-"""Chat con el agente en la terminal (Paso 13). Usa el modelo REAL: necesita la clave en
-.env y gasta dinero en cada mensaje (procesar el buzón completo, unos centavos de dólar).
+"""Chat con el agente en la terminal (Pasos 13 y 14). Usa el modelo REAL: necesita la
+clave en .env y gasta dinero en cada mensaje (el buzón completo, menos de un centavo).
 
 Después de cada respuesta muestra:
-  - la tabla de herramientas que llamó el agente en ese turno, en orden, con ✓ (bien),
-    ✗ (falló), ⏸ (espera aprobación) o ○ (no se ejecutó) y la frase del log;
+  - la tabla de herramientas del turno, en orden, con ✓ (bien), ✗ (falló), ⏸ (espera
+    aprobación), ⊘ (rechazada), ⊗ (cancelada) u ○ (no se ejecutó) y la frase del log;
   - la respuesta del agente;
   - los tokens y el costo aproximado del turno y de toda la sesión.
 
-Hasta el Paso 14, `contratos_confirmar_campo` no se ejecuta: queda pendiente (⏸).
+Tarjetas de aprobación (Paso 14, D82): si el agente pidió confirmar un campo, el chat
+muestra la tarjeta ("Se escribirá «…» en …") y pregunta APARTE, fuera de la conversación:
+«a» aprueba, «r» rechaza y Enter la deja abierta. Es el equivalente del botón de la web.
+Escribir "sí" en el chat no aprueba nada: un mensaje nuevo cancela las tarjetas abiertas.
 
 Uso:  uv run python scripts/chat.py
-      uv run python scripts/chat.py --hoy 2026-09-03 --salida out/prueba
+      uv run python scripts/chat.py --hoy 2026-09-03 --salida out/prueba --usuario laura
 Para terminar, escriba «salir» (o Ctrl+Z y Enter en Windows).
 """
 
@@ -37,7 +40,19 @@ from registro_contratos.dominio.reglas import ReglasInvalidas
 from registro_contratos.dominio.validacion import describir_error_validacion
 
 PALABRAS_PARA_SALIR = {"salir", "exit", "quit"}
-MARCAS = {"ok": "✓", "error": "✗", "pendiente": "⏸", "no_ejecutada": "○"}
+MARCAS = {
+    "ok": "✓",
+    "error": "✗",
+    "pendiente": "⏸",
+    "rechazada": "⊘",
+    "cancelada": "⊗",
+    "no_ejecutada": "○",
+}
+# Las únicas respuestas que aprueban o rechazan una tarjeta. Cualquier otra (también "sí")
+# la deja abierta: así nada se aprueba por error.
+APROBAR = {"a", "aprobar"}
+RECHAZAR = {"r", "rechazar"}
+PREGUNTA_TARJETA = "  [a] Aprobar · [r] Rechazar · [Enter] dejarla abierta: "
 
 
 def imprimir_llamadas(llamadas: list[LlamadaRealizada]) -> None:
@@ -55,15 +70,35 @@ def imprimir_turno(turno: Turno, sesion: Sesion, modelo: str) -> None:
     print("\nHerramientas de este turno:")
     imprimir_llamadas(turno.llamadas)
     print(f"\nAgente:\n{turno.texto}")
-    if turno.pendientes:
-        print(
-            f"\n(⏸ {len(turno.pendientes)} acción(es) esperan aprobación: el botón Aprobar "
-            "llega en el Paso 14.)"
-        )
     print(
         f"\n[turno: {turno.uso.total} tokens, {texto_costo(modelo, turno.uso)} · "
         f"sesión: {sesion.uso.total} tokens, {texto_costo(modelo, sesion.uso)}]"
     )
+
+
+def resolver_tarjetas(
+    agente: Agente, sesion: Sesion, turno: Turno, leer: Callable[[str], str], modelo: str
+) -> None:
+    """El "botón" de la terminal (D82): una pregunta por tarjeta abierta, fuera del chat.
+    Cada respuesta llama a agente.resolver; el modelo solo se llama al resolver la última."""
+    while turno.pendientes:
+        tarjeta = turno.pendientes[0]
+        print(f"\n⏸ Confirmación {tarjeta.id} ({len(turno.pendientes)} abiertas)")
+        print(f"  {tarjeta.tarjeta}")
+        try:
+            respuesta = leer(PREGUNTA_TARJETA).strip().lower()
+        except EOFError:
+            return
+        if respuesta in APROBAR:
+            turno = agente.resolver(sesion, tarjeta.id, aprobar=True)
+        elif respuesta in RECHAZAR:
+            turno = agente.resolver(sesion, tarjeta.id, aprobar=False)
+        else:
+            print(
+                "  Quedan abiertas. Si escribe un mensaje nuevo, se cancelan sin ejecutarse."
+            )
+            return
+        imprimir_turno(turno, sesion, modelo)
 
 
 def _fecha(texto: str) -> date:
@@ -99,6 +134,11 @@ def main(
     lector.add_argument(
         "--salida", default=None, help="carpeta de trabajo dentro de out/ (por defecto, out/)"
     )
+    lector.add_argument(
+        "--usuario",
+        default="analista",
+        help="quién trabaja: queda en cada confirmación (por defecto, analista)",
+    )
     opciones = lector.parse_args(argumentos)
     try:
         carpeta = carpeta_salida(raiz, opciones.salida)
@@ -125,9 +165,11 @@ def main(
 
     topes = Topes.desde_configuracion(config)
     agente = Agente(adaptador=adaptador, instrucciones=instrucciones, topes=topes)
-    sesion = Sesion.nueva(hoy=opciones.hoy, raiz=raiz, carpeta_out=carpeta)
+    sesion = Sesion.nueva(
+        hoy=opciones.hoy, raiz=raiz, carpeta_out=carpeta, usuario=opciones.usuario
+    )
     print(
-        f"Sesión {sesion.id} · hoy {sesion.hoy} · modelo {adaptador.modelo} · "
+        f"Sesión {sesion.id} · {sesion.usuario} · hoy {sesion.hoy} · modelo {adaptador.modelo} · "
         f"{instrucciones.version}"
     )
     relativa = carpeta.relative_to(raiz.resolve()).as_posix()
@@ -145,7 +187,9 @@ def main(
             continue
         if texto.lower() in PALABRAS_PARA_SALIR:
             break
-        imprimir_turno(agente.responder(sesion, texto), sesion, adaptador.modelo)
+        turno = agente.responder(sesion, texto)
+        imprimir_turno(turno, sesion, adaptador.modelo)
+        resolver_tarjetas(agente, sesion, turno, leer, adaptador.modelo)
 
     print(f"\nFin de la sesión {sesion.id}: {sesion.uso.total} tokens, "
           f"{texto_costo(adaptador.modelo, sesion.uso)}.")

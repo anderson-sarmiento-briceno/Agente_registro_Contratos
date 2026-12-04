@@ -18,7 +18,7 @@ from registro_contratos.herramientas.base import (
     SinArgumentos,
     exito,
 )
-from registro_contratos.herramientas.contexto import Contexto
+from registro_contratos.herramientas.contexto import Aprobacion, Contexto
 from registro_contratos.herramientas.errores import ErrorHerramienta, RutaNoPermitida
 from registro_contratos.observabilidad import enmascarar
 
@@ -67,6 +67,7 @@ def saludar(args: SaludoArgs, ctx: Contexto) -> Resultado[Saludo]:
     descripcion="Ejemplo de herramienta que pide aprobación humana.",
     argumentos=SinArgumentos,
     requiere_confirmacion=True,
+    describir=lambda _args, _ctx: "Se confirmará algo.",
 )
 def confirmar(args: SinArgumentos, ctx: Contexto) -> Resultado[Saludo]:
     return exito(Saludo(mensaje_id="x", fecha=ctx.hoy, representante="-"))
@@ -213,6 +214,93 @@ def test_nombre_repetido_o_mal_escrito_falla_al_arrancar() -> None:
         otro.herramienta(nombre="Borrar Todo", descripcion="d", argumentos=SinArgumentos)(
             confirmar
         )
+
+
+def test_requiere_confirmacion_sin_tarjeta_falla_al_arrancar() -> None:
+    otro = Registro()
+    with pytest.raises(ValueError, match="describir"):
+        otro.herramienta(
+            nombre="y", descripcion="d", argumentos=SinArgumentos, requiere_confirmacion=True
+        )(confirmar)
+
+
+# --- El candado de la aprobación (Paso 14, D77) ------------------------------------
+class ValorArgs(Argumentos):
+    valor: str
+
+
+registro_candado = Registro()
+ESCRITOS: list[str] = []  # lo que la herramienta de ejemplo llegó a "escribir"
+
+
+@registro_candado.herramienta(
+    nombre="prueba_escribir",
+    descripcion="Escribe un valor si la persona lo aprueba.",
+    argumentos=ValorArgs,
+    requiere_confirmacion=True,
+    describir=lambda args, _ctx: f"Se escribirá «{args.valor}».",
+)
+def escribir(args: ValorArgs, ctx: Contexto) -> Resultado[Saludo]:
+    ESCRITOS.append(args.valor)
+    return exito(Saludo(mensaje_id="x", fecha=ctx.hoy, representante="-"))
+
+
+@pytest.fixture
+def escritos() -> list[str]:
+    ESCRITOS.clear()
+    return ESCRITOS
+
+
+def test_sin_aprobacion_no_se_ejecuta(ctx: Contexto, escritos: list[str]) -> None:
+    resultado = registro_candado.ejecutar("prueba_escribir", {"valor": "0"}, ctx)
+    assert resultado.error == (
+        "prueba_escribir necesita que la analista apruebe esta acción exacta con el botón "
+        "Aprobar; sin esa aprobación no se ejecutó."
+    )
+    assert escritos == []
+    assert _log(ctx)[0]["ok"] is False  # el intento queda en el log
+
+
+def test_con_aprobacion_se_ejecuta_una_sola_vez(ctx: Contexto, escritos: list[str]) -> None:
+    assert registro_candado.ejecutar_aprobada("prueba_escribir", {"valor": "0"}, ctx).ok
+    assert escritos == ["0"]
+    assert ctx.aprobacion is None  # la aprobación se gastó
+    # La misma llamada otra vez, sin aprobar: no se ejecuta.
+    assert not registro_candado.ejecutar("prueba_escribir", {"valor": "0"}, ctx).ok
+    assert escritos == ["0"]
+
+
+def test_la_aprobacion_es_para_esos_argumentos_exactos(
+    ctx: Contexto, escritos: list[str]
+) -> None:
+    ctx.aprobacion = Aprobacion(herramienta="prueba_escribir", argumentos={"valor": "0"})
+    resultado = registro_candado.ejecutar("prueba_escribir", {"valor": "999"}, ctx)
+    assert not resultado.ok and escritos == []
+    assert ctx.aprobacion is None  # tampoco queda viva para un segundo intento
+
+
+def test_la_aprobacion_es_para_esa_herramienta(ctx: Contexto, escritos: list[str]) -> None:
+    ctx.aprobacion = Aprobacion(herramienta="otra", argumentos={"valor": "0"})
+    assert not registro_candado.ejecutar("prueba_escribir", {"valor": "0"}, ctx).ok
+    assert escritos == []
+
+
+def test_la_llamada_directa_tambien_tiene_candado(ctx: Contexto, escritos: list[str]) -> None:
+    # Ni siquiera llamando a la función de Python se salta el candado.
+    assert not escribir(ValorArgs(valor="0"), ctx).ok
+    assert escritos == []
+
+
+def test_describir_arma_la_tarjeta_sin_ejecutar(ctx: Contexto, escritos: list[str]) -> None:
+    herramienta = registro_candado.obtener("prueba_escribir")
+    assert herramienta is not None
+    assert herramienta.describir({"valor": "0"}, ctx) == Resultado(
+        ok=True, data="Se escribirá «0»."
+    )
+    malo = herramienta.describir({"valor": 5}, ctx)
+    assert malo.error is not None and malo.error.startswith("argumentos no válidos")
+    assert escritos == []
+    assert not ctx.ruta_log.exists()  # describir no ejecuta nada, así que no deja log
 
 
 def test_resultado_coherente() -> None:

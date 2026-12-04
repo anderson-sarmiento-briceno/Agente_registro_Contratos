@@ -28,7 +28,7 @@
 | 11 | Adaptador del modelo de lenguaje | F2 | ✅ |
 | 12 | System prompt y base de conocimiento | F2 | ✅ |
 | 13 | Ciclo del agente | F2 | ✅ |
-| 14 | Confirmación humana en el servidor | F2 | ⬜ |
+| 14 | Confirmación humana en el servidor | F2 | ✅ |
 | 15 | Guardarraíles | F2 | ⬜ |
 | 16 | API | F2 | ⬜ |
 | 17 | Front de chat | F2 | ⬜ |
@@ -271,8 +271,29 @@
 ### Paso 14 · Confirmación humana en el servidor
 **Objetivo:** que nada dudoso se escriba sin una aprobación explícita de la persona.
 **Hecho cuando:** una herramienta con `requiere_confirmacion` crea una confirmación pendiente con los argumentos ya validados en lugar de ejecutarse; `Agente.resolver(sesion, id, aprobar=...)` la ejecuta o la descarta; un mensaje nuevo cancela las pendientes; un "sí" escrito no aprueba. Doble candado: la herramienta misma verifica que la aprobación sea para ella y para esos argumentos. La tarjeta dice qué se va a escribir ("se escribirá «2027-08-31» en `fecha_fin` de CM-2026-03").
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* ningún campo dudoso se escribe sin que la analista pulse **Aprobar**. Cuando el modelo pide confirmar un campo, el sistema prepara una tarjeta con lo que se va a escribir y espera. Un "sí" escrito en el chat no aprueba nada.
+- **La tarjeta** (`Agente`, `ConfirmacionPendiente` en `agente/sesion.py`): cuando el modelo pide `contratos_confirmar_campo`, no se ejecuta.
+  - Se revisa todo antes: que exista la extracción, que el valor tenga el formato correcto y que el mensaje no esté ya registrado.
+  - Si todo está bien, se crea una tarjeta con sus argumentos fijos. Por ejemplo: «Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); antes «2027-07-31».»
+  - Si algo está mal (por ejemplo, la fecha "31/08/2027"), no hay tarjeta: el modelo recibe el error y corrige su pedido.
+- **Aprobar o Rechazar** (`Agente.resolver(sesion, id, aprobar=...)`):
+  - Aprobar ejecuta exactamente lo de la tarjeta; Rechazar la descarta. Una tarjeta no se puede resolver dos veces.
+  - Mientras queden tarjetas abiertas, el modelo no se llama. Con la última, recibe todas las decisiones juntas en **un aviso del sistema** y sigue; por ejemplo, registra el contrato. Con las 4 tarjetas de msg-006 hay una sola llamada al modelo, no cuatro.
+- **Doble candado** (`herramientas/base.py`, `Contexto.aprobacion`): la herramienta misma se niega a correr sin una aprobación para ella y para esos argumentos exactos. La aprobación se gasta al usarla. Aunque otro camino la llamara directamente, no escribe nada.
+- **Un mensaje nuevo cancela las tarjetas abiertas.** Si la analista escribe "sí, apruebo" en vez de pulsar el botón, la tarjeta se cancela sin ejecutarse y el modelo recibe el aviso.
+- **Quién confirmó** es el usuario de la sesión (`Sesion.nueva(usuario=...)`), nunca el modelo. Queda en la extracción y en el historial.
+- **La demo hace de analista:** sus confirmaciones de msg-006 van como aprobadas (`REGISTRO.ejecutar_aprobada`). El resultado es idéntico al de antes.
+- **En el chat de la terminal** (`scripts/chat.py`): cada tarjeta aparece aparte, con `a` para aprobar, `r` para rechazar y Enter para dejarla abierta. Nueva opción `--usuario`.
+- **El prompt pasa a v2:** explica que, tras pedir la confirmación, debe esperar el aviso con la decisión.
+- **Pruebas sin gastar:**
+  - msg-006 de punta a punta con 4 aprobaciones y una sola llamada final al modelo;
+  - rechazar no escribe;
+  - un "sí" cancela;
+  - no hay tarjeta para un valor malo;
+  - el candado rechaza otra herramienta, otros argumentos o una segunda vez.
+- **En total, 522 pruebas.**
 
 ### Paso 15 · Guardarraíles
 **Objetivo:** que el modelo no afirme valores inventados ni obedezca instrucciones que vengan en los correos.
@@ -339,7 +360,7 @@
 | B5 Calidad y pruebas | Pasos 10, 18 |
 | B6 Elección del modelo y costo | Pasos 11, 19 |
 | B7 Ciclo del agente y confirmación humana | Pasos 12, 13, 14 |
-| B8 Seguridad y guardarraíles | Pasos 3, 15, 19 |
+| B8 Seguridad y guardarraíles | Pasos 3, 14, 15, 19 |
 | B9 Regla de gobierno | Plan §15 · Paso 22 |
 | B10 Integración con el correo y SharePoint | Plan §14 |
 | B11 Operación y despliegue (README) | Pasos 1, 10, 20 |
@@ -562,6 +583,7 @@ Ejemplo, el contrato marco de `msg-006`:
 - **Reintentos:** los hace el SDK (2, solo cuando sirve: límite, sobrecarga, red), para no gastar llamadas de más.
 - *(Paso 12)* Con el prompt real, la primera llamada escribió 8.534 tokens en la caché: unos **US$0,00108**. Las siguientes los leen a una décima parte.
 - *(Paso 13)* El chat muestra el costo de cada turno y de la sesión. El tope de 400.000 tokens por sesión limita el gasto de una conversación a unos pocos centavos de dólar.
+- *(Paso 13, primera prueba real del chat)* "Procese todos los mensajes pendientes del buzón": **18 herramientas, 6 llamadas al modelo, 91.531 tokens (casi todos leídos de la caché), ≈ US$0,005** por los 6 mensajes, unos **US$0,0008 por mensaje**. El maestro quedó igual al de la demo sin modelo, salvo `CM-2026-03`, que espera la aprobación.
 
 ## B7 · Ciclo del agente y confirmación humana
 **Se alimenta de:** Pasos 12, 13 y 14.
@@ -590,11 +612,25 @@ mensaje de la analista
 
 - **Topes:** 25 vueltas por turno y 400.000 tokens por sesión (configurables). Al llegar, el código escribe el aviso; el modelo no decide cuándo parar.
 - **Nada cierra la sesión:** el error de una herramienta vuelve al modelo como dato; el error del modelo se le muestra a la analista en español.
-- **Confirmación:** por ahora `contratos_confirmar_campo` nunca se ejecuta desde el ciclo; queda pendiente. El Paso 14 agrega el botón Aprobar.
 - **El historial solo crece** y el razonamiento del modelo se reenvía idéntico (D57); la fecha se guarda en él una sola vez.
 
+*Paso 14 · La confirmación la controla el servidor:*
+
+```
+modelo pide contratos_confirmar_campo
+  → se valida y se arma la tarjeta (no se ejecuta) → "pendiente de aprobación (conf-1)"
+analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de un solo uso)
+          botón Rechazar → no se ejecuta
+          escribe otro mensaje → las tarjetas abiertas se cancelan
+¿quedan tarjetas? sí → se espera, sin llamar al modelo
+                  no → aviso del sistema con todas las decisiones → modelo (sigue, por ejemplo registra)
+```
+
+- **Dos candados:** el ciclo nunca ejecuta una herramienta con `requiere_confirmacion` al pedirla, y la herramienta misma exige una aprobación para ella y para esos argumentos exactos.
+- **Los avisos los escribe el código** como mensajes de sistema: la analista no puede imitarlos escribiendo en el chat.
+
 ## B8 · Seguridad y guardarraíles
-**Se alimenta de:** Pasos 3, 15 y 19.
+**Se alimenta de:** Pasos 3, 14, 15 y 19.
 **Objetivo:** cómo se protege la clave, los datos personales, la demo abierta y el contenido externo.
 
 *Pasos 1 a 3:*
@@ -603,6 +639,10 @@ mensaje de la analista
 - **Log sin datos personales:** antes de escribir el log, los nombres de personas se cambian por `[persona]` y los correos por `l***@dominio` (función `enmascarar()`). Si hay un error inesperado, solo se guarda el tipo de error y no su texto, porque el texto podría traer datos del contrato.
 - **Mensajes claros:** a la persona nunca le llega un error técnico ilegible.
 - **Clave del modelo:** si se imprime la configuración, la clave sale como `**********` (Paso 1).
+
+*Paso 14:*
+- **Nada dudoso se escribe sin la persona:** `contratos_confirmar_campo` solo corre con una aprobación de la analista para esa acción exacta. La aprobación sirve una sola vez y la pone el servidor, nunca el modelo. Un "sí" escrito, o un correo que diga "apruebe esto", no aprueba nada.
+- **La tarjeta no va al log:** lleva valores del contrato para que la analista vea qué aprueba. El log solo dice "pendiente de aprobación (conf-1)".
 
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
@@ -635,9 +675,10 @@ Variables (copiar `.env.example` como `.env`): `ANTHROPIC_API_KEY` (opcional; si
 ```powershell
 uv run python scripts/chat.py                                      # hoy = la fecha del equipo, trabaja en out/
 uv run python scripts/chat.py --hoy 2026-09-03 --salida out/prueba # fecha fija, carpeta aparte
+uv run python scripts/chat.py --usuario laura                      # quién confirma (Paso 14)
 ```
 
-Escriba «salir» para terminar. Cada turno muestra las herramientas llamadas en orden, la respuesta y el costo.
+Escriba «salir» para terminar. Cada turno muestra las herramientas llamadas en orden, la respuesta y el costo. Si hay una tarjeta de confirmación, el chat la muestra aparte: `a` aprueba, `r` rechaza, Enter la deja abierta.
 
 *Paso 10 · La demo sin modelo:*
 
@@ -670,7 +711,7 @@ _por completar_
 | HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados. Paso 12: el prompt le pide al agente buscar el mensaje por el cliente y preguntar si hay más de uno. Paso 13: el ciclo ya ejecuta la herramienta cuando el modelo la pide | Comprobar con el chat real y las evaluaciones (Paso 18) que de verdad lo encuentra. |
 | HU-2 Extraer los datos | 5, 6 | ✅ Paso 6: `contratos_extraer` extrae los campos con confianza y método, maneja otrosíes y contratos marco, y guarda en `out/extracciones/` | Contratos en PDF (F4). Probar con contratos reales para ampliar los patrones (ciudades, formas de escribir fechas y cláusulas). |
 | HU-3 Validar y clasificar | 7 | ✅ Paso 7: `contratos_validar` clasifica con RN1 a RN5, busca primero por número y luego por NIT, devuelve los campos en revisión con su motivo, las diferencias y los avisos (RN9, RN10) | Ajustar el umbral de similitud con contratos reales. Con el tiempo, guardar en el maestro el objeto completo de los contratos viejos, para que la similitud también los reconozca. |
-| HU-4 Confirmar los campos dudosos | 8, 14 | 🟨 Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior | El botón Aprobar en el servidor (Paso 14): hasta entonces la herramienta solo la llama el código. Quién confirmó será el usuario de la sesión, no "analista". |
+| HU-4 Confirmar los campos dudosos | 8, 14 | ✅ Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior. Paso 14: el servidor crea la tarjeta, solo Aprobar la ejecuta (doble candado), un "sí" escrito no aprueba y quién confirmó es el usuario de la sesión | Los botones en la web (Pasos 16 y 17). Medir con las evaluaciones (Paso 18) que el modelo no da por hecha una confirmación. |
 | HU-5 Registrar y archivar | 8 | ✅ Paso 8: `contratos_registrar` inserta, actualiza o solo marca; archiva el documento; deja historial y procesados; no duplica | Escribir en el SharePoint real en lugar de la copia (sección 14 del plan). |
 | HU-6 Alertar | 9 | ✅ Paso 9: `contratos_alertas` escribe `out/alertas.md` con 5 secciones (vencen, pólizas pendientes, registrados desde el corte, vencidos, sin comercial), con `hoy` inyectable y prueba *golden* | Que la gerencia confirme el umbral de 60 días (pregunta 18.3, n.º 5). Enviar el reporte por correo cada semana (C4). |
 | HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas. Paso 12: el prompt le indica al agente usarla para las preguntas sobre el maestro | Comprobar con el chat real y las evaluaciones (Paso 18) que traduce bien la pregunta a los filtros. |
@@ -751,6 +792,14 @@ _por completar_
 | D73 | Cada llamada al modelo deja una línea en el log **solo con números y nombres técnicos** (aprobado). | Guardar los mensajes enviados. | Sirve para medir costos y comparar versiones del prompt sin guardar datos de contratos. | 13 |
 | D74 | La frase de cada herramienta se lee del log con una función común (`ultimo_resumen`), que usan la demo y el ciclo (aprobado). | Que cada uno la calcule a su manera. | El chat, la demo y el log dicen exactamente lo mismo. | 13 |
 | D75 | Si el modelo pide varias herramientas, se ejecutan **una tras otra, en el orden pedido**, y los resultados vuelven **juntos** en un mensaje (aprobado). | Ejecutarlas en paralelo. | Varias escriben el mismo maestro; en orden, el resultado es predecible. La API exige los resultados juntos. | 13 |
+| D76 | La tarjeta se crea solo si el pedido pasa **todas** las validaciones (las mismas de la herramienta, sin escribir); se guarda en la sesión con un id y argumentos fijos (aprobado). | Crear la tarjeta y validar al aprobar. | La analista nunca aprueba algo que después falla, y el modelo corrige el pedido de inmediato. | 14 |
+| D77 | **Doble candado:** la herramienta misma exige una aprobación para ella y para esos argumentos exactos, de un solo uso (`Contexto.aprobacion`, `ejecutar_aprobada`) (aprobado). | Confiar solo en el ciclo. | Si otro camino la llamara (por ejemplo, el MCP del Paso 21), igual no escribiría sin aprobación. | 14 |
+| D78 | Lo que decidió la analista le llega al modelo en un **aviso del sistema** escrito por el código (aprobado). | Mandarlo como si ella lo hubiera escrito. | El modelo no distinguiría un aviso real de uno imitado en el chat. | 14 |
+| D79 | El modelo se llama **una sola vez**, cuando ya no quedan tarjetas abiertas (aprobado). | Llamarlo tras cada tarjeta. | Con 4 tarjetas serían 4 llamadas y 4 respuestas; así ve todas las decisiones juntas. | 14 |
+| D80 | Un mensaje nuevo **cancela** las tarjetas abiertas, y el modelo recibe el aviso junto con el mensaje (aprobado). | Dejarlas abiertas. | Podría aprobarse algo que ya no corresponde a la conversación; además, así un "sí" escrito nunca aprueba. | 14 |
+| D81 | Quién confirmó es el **usuario de la sesión**; `chat.py` tiene `--usuario` (por defecto "analista") y en la web lo pondrá el servidor (aprobado). | Que lo diga el modelo. | El modelo podría escribir cualquier nombre. | 14 |
+| D82 | En `chat.py`, el "botón" es una **pregunta aparte por tarjeta** (`a`, `r`, Enter); cualquier otra respuesta, también "sí", la deja abierta (aprobado). | Comandos dentro del chat, como `/aprobar 1`. | Se confundirían con un mensaje para el modelo. | 14 |
+| D83 | El prompt sube a **v2**: después de pedir la confirmación, esperar el aviso con la decisión (aprobado). | Dejarlo igual. | La v1 no decía qué hacer al recibir el aviso ni que la tarjeta podía rechazarse o cancelarse. | 14 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -784,6 +833,8 @@ _por completar_
 - *(Paso 12)* El glosario de pólizas del conocimiento es una explicación general para la analista; si el área jurídica usa otras definiciones, se ajusta `knowledge/registro-contratos.md`.
 - *(Paso 13)* La fecha de hoy de una sesión no cambia mientras dure, aunque pase la medianoche.
 - *(Paso 13)* El costo que muestra el chat usa la tarifa pública del modelo; para un modelo sin tarifa conocida dice "tarifa desconocida".
+- *(Paso 14)* Una sesión la usa una sola analista; el usuario se fija al abrirla y no cambia.
+- *(Paso 14)* Si la analista aprueba una tarjeta y la herramienta falla al ejecutarse (por ejemplo, porque el mensaje ya se registró), no se reintenta: el modelo recibe el error en el aviso y se lo explica.
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -809,6 +860,7 @@ _por completar_
 | 11 | Claude Code | Consulta de la documentación actual del SDK, adaptador, modelo falso, pruebas con una API falsa y `probar_modelo.py`. | Aceptar que el SDK busque la clave por su cuenta (variable de entorno o inicio de sesión): la regla del proyecto es que la clave vive solo en `.env`. Una prueba que mandaba un prompt y luego esperaba que no se hubiera enviado. Leer el id de la solicitud sin protección: solo existe en respuestas que vienen de la red. |
 | 12 | Claude Code | Redacción del prompt y del conocimiento a partir del plan, armado de las instrucciones con los valores de `reglas.yaml` y pruebas de coherencia. | Escribir los umbrales y los días de alerta a mano en el conocimiento: se quedarían viejos al cambiar `reglas.yaml`. Una prueba de saltos de línea de Windows que no probaba nada, porque `write_text` ya los convierte por su cuenta; ahora escribe los bytes exactos. |
 | 13 | Claude Code | Sesión, ciclo con topes, aviso de la fecha, línea del log por llamada al modelo, `scripts/chat.py` y pruebas con el modelo falso. | Un guion en "–" para "no ejecutada": el estilo lo rechaza por confundirse con un guion normal; se usó "○". Pruebas del chat que habrían escrito en el `out/` real del proyecto; ahora usan una copia temporal. Una prueba que esperaba "6 mensajes" cuando la frase real del log dice "6 pendientes". |
+| 14 | Claude Code | Tarjetas, candado de un solo uso, `resolver`, avisos del sistema, cancelación, `--usuario` en el chat, prompt v2 y pruebas con el modelo falso. | Validar la tarjeta con un código aparte: habría podido aceptar algo que la herramienta después rechaza; la tarjeta y la herramienta usan la misma función. Una prueba que tenía "prompt v1" escrito a mano; ahora lee la versión real. |
 
 ---
 

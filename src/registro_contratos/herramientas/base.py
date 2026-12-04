@@ -20,6 +20,12 @@ Qué hace el decorador por cada herramienta:
 3. atrapa cualquier excepción y la convierte en Resultado(ok=False, error=...):
    hacia afuera, una herramienta nunca lanza excepciones (principio 7);
 4. deja una línea en out/log.jsonl con cada llamada (RN7), sin datos personales.
+
+Las herramientas con `requiere_confirmacion=True` (Paso 14) tienen además:
+5. `describir`: arma el texto de la tarjeta ("se escribirá «2027-08-31» en fecha_fin…")
+   validando todo, pero SIN ejecutar ni escribir nada;
+6. un candado (D77): solo se ejecutan si el contexto trae una aprobación de la analista
+   para ESA herramienta y ESOS argumentos. La aprobación se gasta al usarla.
 """
 
 import functools
@@ -31,7 +37,7 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from registro_contratos.dominio.validacion import describir_error_validacion
-from registro_contratos.herramientas.contexto import Contexto
+from registro_contratos.herramientas.contexto import Aprobacion, Contexto
 from registro_contratos.herramientas.errores import ErrorHerramienta
 from registro_contratos.observabilidad import registrar_llamada
 
@@ -43,6 +49,10 @@ PATRON_NOMBRE = r"^[a-z][a-z0-9_]*$"  # contratos_extraer, contratos_leer_buzon�
 MENSAJE_INESPERADO = (
     "La herramienta {nombre} tuvo un error inesperado. Quedó registrado en el log; "
     "intente de nuevo o avise al equipo técnico."
+)
+MENSAJE_SIN_APROBACION = (
+    "{nombre} necesita que la analista apruebe esta acción exacta con el botón Aprobar; "
+    "sin esa aprobación no se ejecutó."
 )
 
 
@@ -102,9 +112,11 @@ class Herramienta:
     descripcion: str
     argumentos: type[Argumentos]
     # True = el servidor no la ejecuta al pedirla: crea una confirmación pendiente que la
-    # persona aprueba con un botón (HU-4, CA3). Ese mecanismo se construye en el Paso 14.
+    # persona aprueba con un botón (HU-4, CA3, Paso 14).
     requiere_confirmacion: bool
     _ejecutar_json: Callable[[Mapping[str, object], Contexto], Resultado[Json]]
+    # Solo las que requieren confirmación: arma el texto de la tarjeta sin ejecutar.
+    _describir_json: Callable[[Mapping[str, object], Contexto], Resultado[str]] | None = None
 
     def esquema(self) -> Json:
         """JSON Schema de los argumentos, generado por Pydantic desde el modelo.
@@ -114,6 +126,14 @@ class Herramienta:
     def ejecutar(self, argumentos: Mapping[str, object], ctx: Contexto) -> Resultado[Json]:
         """Ejecuta con argumentos en JSON (como llegan del modelo) y devuelve data en JSON."""
         return self._ejecutar_json(argumentos, ctx)
+
+    def describir(self, argumentos: Mapping[str, object], ctx: Contexto) -> Resultado[str]:
+        """El texto de la tarjeta de aprobación (D76). Valida los argumentos y todo lo que
+        se pueda revisar antes, pero no ejecuta nada. Si algo está mal, devuelve el error
+        y no debe crearse la tarjeta: así la analista nunca aprueba algo que va a fallar."""
+        if self._describir_json is None:
+            return fallo(f"{self.nombre} no requiere aprobación")
+        return self._describir_json(argumentos, ctx)
 
 
 # --- Registro ----------------------------------------------------------------------
@@ -132,16 +152,21 @@ class Registro:
         argumentos: type[A],
         requiere_confirmacion: bool = False,
         resumir: Callable[[D], str] | None = None,
+        describir: Callable[[A, Contexto], str] | None = None,
     ) -> Callable[[Callable[[A, Contexto], Resultado[D]]], Callable[[A, Contexto], Resultado[D]]]:
         """Decorador que registra una función como herramienta.
 
         `resumir` (opcional) arma la frase corta del log a partir del resultado, por ejemplo
-        "6 mensajes, 5 con contrato". Si no se da, el log dice solo "ok"."""
+        "6 pendientes, 5 con contrato". Si no se da, el log dice solo "ok".
+
+        `describir` es obligatorio con `requiere_confirmacion=True`: arma el texto de la
+        tarjeta que verá la analista antes de aprobar. Lanza ErrorHerramienta si la acción
+        no se podría hacer (y entonces no se crea la tarjeta)."""
 
         def decorar(
             funcion: Callable[[A, Contexto], Resultado[D]],
         ) -> Callable[[A, Contexto], Resultado[D]]:
-            segura = _volver_segura(funcion, nombre, resumir)
+            segura = _volver_segura(funcion, nombre, resumir, requiere_confirmacion)
             self._agregar(
                 Herramienta(
                     nombre=nombre,
@@ -149,6 +174,9 @@ class Registro:
                     argumentos=argumentos,
                     requiere_confirmacion=requiere_confirmacion,
                     _ejecutar_json=_ejecutor_json(segura, nombre, argumentos),
+                    _describir_json=(
+                        None if describir is None else _describidor_json(describir, argumentos)
+                    ),
                 )
             )
             return segura
@@ -162,6 +190,11 @@ class Registro:
             raise ValueError(f"nombre de herramienta no válido: {herramienta.nombre!r}")
         if herramienta.nombre in self._herramientas:
             raise ValueError(f"la herramienta {herramienta.nombre!r} ya está registrada")
+        if herramienta.requiere_confirmacion != (herramienta._describir_json is not None):
+            raise ValueError(
+                f"la herramienta {herramienta.nombre!r}: `describir` va si y solo si "
+                "requiere confirmación (es el texto de la tarjeta de aprobación)"
+            )
         self._herramientas[herramienta.nombre] = herramienta
 
     def obtener(self, nombre: str) -> Herramienta | None:
@@ -184,6 +217,21 @@ class Registro:
             return fallo(error)
         return herramienta.ejecutar(argumentos, ctx)
 
+    def ejecutar_aprobada(
+        self, nombre: str, argumentos: Mapping[str, object], ctx: Contexto
+    ) -> Resultado[Json]:
+        """Ejecuta una acción que la analista APROBÓ (botón Aprobar), con esos argumentos
+        exactos. Solo la llaman el servidor (Agente.resolver) y la demo, que simula a la
+        analista. El modelo nunca llega aquí: el ciclo usa `ejecutar`, que sin aprobación
+        deja la acción sin hacer (D77)."""
+        ctx.aprobacion = Aprobacion(herramienta=nombre, argumentos=dict(argumentos))
+        try:
+            return self.ejecutar(nombre, argumentos, ctx)
+        finally:
+            # Aunque la herramienta no llegara a gastarla (por ejemplo, argumentos malos),
+            # la aprobación no queda viva para otra llamada.
+            ctx.aprobacion = None
+
 
 # El registro único del programa. Las herramientas reales (Paso 4 en adelante) se
 # registran aquí; las pruebas crean registros propios para no mezclarse con él.
@@ -195,12 +243,16 @@ def _volver_segura[A: Argumentos, D: BaseModel](
     funcion: Callable[[A, Contexto], Resultado[D]],
     nombre: str,
     resumir: Callable[[D], str] | None,
+    requiere_confirmacion: bool = False,
 ) -> Callable[[A, Contexto], Resultado[D]]:
-    """Envuelve la función: nunca lanza excepciones y siempre deja la línea del log."""
+    """Envuelve la función: nunca lanza excepciones y siempre deja la línea del log.
+    Si requiere confirmación, antes revisa el candado (D77)."""
 
     @functools.wraps(funcion)
     def segura(args: A, ctx: Contexto) -> Resultado[D]:
         try:
+            if requiere_confirmacion:
+                _gastar_aprobacion(ctx, nombre, args)
             resultado = funcion(args, ctx)
             resumen = _resumen(resultado, resumir)
         except ErrorHerramienta as error:  # error esperado: su mensaje es para la persona
@@ -215,6 +267,22 @@ def _volver_segura[A: Argumentos, D: BaseModel](
         return resultado
 
     return segura
+
+
+def _gastar_aprobacion(ctx: Contexto, nombre: str, args: Argumentos) -> None:
+    """El candado (D77). La aprobación se quita del contexto ANTES de revisarla: sirve una
+    sola vez, salga bien o mal. Debe ser para esta herramienta y para estos argumentos
+    exactos (comparados ya validados: {"valor": "0"} y {"valor": "0"} son iguales, otro
+    valor no). Si no, ErrorHerramienta: la acción no se hace y queda en el log."""
+    aprobacion, ctx.aprobacion = ctx.aprobacion, None
+    if aprobacion is None or aprobacion.herramienta != nombre:
+        raise ErrorHerramienta(MENSAJE_SIN_APROBACION.format(nombre=nombre))
+    try:
+        aprobados = type(args).model_validate(aprobacion.argumentos)
+    except ValidationError:
+        aprobados = None
+    if aprobados != args:
+        raise ErrorHerramienta(MENSAJE_SIN_APROBACION.format(nombre=nombre))
 
 
 def _resumen[D: BaseModel](resultado: Resultado[D], resumir: Callable[[D], str] | None) -> str:
@@ -252,6 +320,25 @@ def _ejecutor_json[A: Argumentos, D: BaseModel](
         return exito(resultado.data.model_dump(mode="json"))
 
     return ejecutar_json
+
+
+def _describidor_json[A: Argumentos](
+    describir: Callable[[A, Contexto], str], argumentos: type[A]
+) -> Callable[[Mapping[str, object], Contexto], Resultado[str]]:
+    """Versión JSON de `describir`: valida los argumentos y arma el texto de la tarjeta.
+    No escribe el log (no se ejecutó nada) y nunca lanza excepciones."""
+
+    def describir_json(crudos: Mapping[str, object], ctx: Contexto) -> Resultado[str]:
+        try:
+            return exito(describir(argumentos.model_validate(crudos), ctx))
+        except ValidationError as error:
+            return fallo("argumentos no válidos: " + "; ".join(describir_error_validacion(error)))
+        except ErrorHerramienta as error:
+            return fallo(str(error))
+        except Exception:
+            return fallo("no se pudo preparar la confirmación por un error inesperado")
+
+    return describir_json
 
 
 def _mensaje_id_de(argumentos: object) -> str | None:

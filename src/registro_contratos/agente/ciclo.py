@@ -1,10 +1,11 @@
-"""El ciclo del agente: el "motor" de cada turno de la conversación (Paso 13).
+"""El ciclo del agente: el "motor" de cada turno de la conversación (Pasos 13 y 14).
 
-Un turno empieza cuando la analista escribe y termina cuando el modelo responde con texto
-(o cuando se llega a un tope). En medio, el ciclo repite:
+Un turno empieza cuando la analista escribe (responder) o resuelve una tarjeta con Aprobar
+o Rechazar (resolver), y termina cuando el modelo responde con texto, cuando se llega a un
+tope, o cuando todavía quedan tarjetas por resolver. En medio, el ciclo repite:
 
-    1. le envía al modelo: prompt + historial + herramientas;
-    2. si el modelo pide herramientas, las ejecuta una por una, en el orden pedido (D75),
+    1. le envía al modelo: prompt + historial + herramientas (+ avisos del sistema);
+    2. si el modelo pide herramientas, las atiende una por una, en el orden pedido (D75),
        y le devuelve TODOS los resultados juntos en un solo mensaje;
     3. vuelve a 1, hasta que el modelo responde con texto.
 
@@ -13,8 +14,14 @@ Lo que el ciclo garantiza:
   llega a uno, el mensaje lo arma el código, no el modelo.
 - Ningún error cierra la sesión (D72): el error de una herramienta vuelve al modelo como
   resultado con error; el de un modelo termina el turno con un mensaje en español.
-- Una herramienta que requiere confirmación NO se ejecuta (D71): queda pendiente hasta el
-  botón Aprobar (Paso 14). Así ningún "sí" escrito puede confirmar un campo.
+- La confirmación humana la controla el servidor (CA3, Paso 14):
+    * una herramienta con `requiere_confirmacion` NO se ejecuta al pedirla: se valida y se
+      crea una TARJETA pendiente con sus argumentos fijos (D76);
+    * solo `resolver(..., aprobar=True)` la ejecuta, y la herramienta misma verifica que la
+      aprobación sea para ella y para esos argumentos (D77). Un "sí" escrito no aprueba;
+    * lo que decidió la analista le llega al modelo en un aviso del sistema (D78), y el
+      modelo se llama UNA vez, cuando ya no quedan tarjetas abiertas (D79);
+    * un mensaje nuevo de la analista cancela las tarjetas abiertas (D80).
 - Cada pedido de herramienta del historial tiene su resultado, aunque no se haya ejecutado:
   si no, la siguiente llamada a la API sería rechazada.
 - Cada llamada al modelo deja una línea en el log, sin el contenido de la conversación (D73).
@@ -36,9 +43,10 @@ from registro_contratos.agente.llm.tipos import (
     ResultadoHerramienta,
     Uso,
 )
-from registro_contratos.agente.sesion import Sesion
+from registro_contratos.agente.sesion import ConfirmacionPendiente, Sesion
 from registro_contratos.config import Configuracion
-from registro_contratos.herramientas.base import REGISTRO, Registro, Resultado
+from registro_contratos.herramientas.base import REGISTRO, Herramienta, Registro, Resultado
+from registro_contratos.herramientas.contexto import Contexto
 from registro_contratos.observabilidad import (
     registrar_llamada,
     registrar_llamada_modelo,
@@ -54,10 +62,19 @@ MotivoTurno = Literal[
     "rechazo",  # el modelo se negó a responder
     "respuesta_cortada",  # la respuesta pasó el máximo de tokens y se cortó
     "contexto_lleno",  # la conversación ya no cabe en el modelo
+    "esperando_aprobacion",  # se resolvió una tarjeta, pero quedan otras abiertas
+    "confirmacion_no_encontrada",  # esa tarjeta no existe o ya se resolvió
 ]
 
 # Qué pasó con una herramienta pedida por el modelo.
-EstadoLlamada = Literal["ok", "error", "pendiente", "no_ejecutada"]
+EstadoLlamada = Literal[
+    "ok",  # se ejecutó y salió bien
+    "error",  # se ejecutó (o se intentó) y falló
+    "pendiente",  # espera Aprobar o Rechazar (hay una tarjeta abierta)
+    "rechazada",  # la analista pulsó Rechazar: no se ejecutó
+    "cancelada",  # la analista escribió un mensaje nuevo sin resolverla: no se ejecutó
+    "no_ejecutada",  # la respuesta del modelo se cortó o se rechazó antes de atenderla
+]
 
 # --- Mensajes que arma el código (no el modelo) --------------------------------------
 MENSAJE_TOPE_ITERACIONES = (
@@ -81,13 +98,39 @@ MENSAJE_CONTEXTO_LLENO = (
     "La conversación ya es demasiado larga para el modelo. Empiece una conversación nueva: "
     "lo que ya quedó registrado se conserva."
 )
-# Lo que recibe el modelo cuando pide una herramienta que requiere aprobación (D71).
-MENSAJE_PENDIENTE = (
-    "No se ejecutó: esta acción necesita que la analista la apruebe con el botón Aprobar. "
-    "Dígale qué se va a escribir y espere su aprobación; no la dé por hecha."
-)
 MENSAJE_NO_EJECUTADA = "No se ejecutó: la respuesta del modelo se cortó antes de terminar."
-RESUMEN_PENDIENTE = "pendiente de aprobación"
+# Para la analista, al resolver una tarjeta cuando todavía quedan otras (D79).
+MENSAJE_ESPERANDO = (
+    "Listo. Quedan {cuantas} confirmaciones por resolver; cuando las resuelva todas, sigo."
+)
+MENSAJE_NO_ENCONTRADA = (
+    "La confirmación «{id}» ya no está pendiente: se resolvió o se canceló antes."
+)
+
+# Lo que recibe el modelo como resultado al pedir una herramienta que requiere aprobación.
+MENSAJE_PENDIENTE = (
+    "Pendiente de aprobación ({id}): {tarjeta} No se ejecutó todavía: la analista la "
+    "aprueba o la rechaza con un botón, y su decisión le llegará en un aviso del sistema. "
+    "No la dé por hecha."
+)
+# Avisos del sistema para el modelo (D78): los escribe el código, nunca la analista.
+AVISO_APROBADA = (
+    "La analista aprobó {id} con el botón Aprobar y se ejecutó {herramienta}. "
+    "Resultado: {resultado}"
+)
+AVISO_RECHAZADA = (
+    "La analista rechazó {id} con el botón Rechazar; no se ejecutó: {tarjeta} "
+    "Pregúntele qué quiere hacer con ese campo."
+)
+AVISO_CANCELADAS = (
+    "La analista escribió un mensaje nuevo sin resolver estas confirmaciones; se cancelaron "
+    "y no se ejecutaron: {lista} Si todavía hacen falta, pídalas de nuevo."
+)
+
+# Frases del log y de la tabla (sin valores del contrato: la tarjeta NO va al log).
+RESUMEN_PENDIENTE = "pendiente de aprobación ({id})"
+RESUMEN_RECHAZADA = "rechazada por la analista ({id})"
+RESUMEN_CANCELADA = "cancelada por un mensaje nuevo ({id})"
 
 
 @dataclass(frozen=True)
@@ -106,7 +149,7 @@ class Topes:
 
 @dataclass(frozen=True)
 class LlamadaRealizada:
-    """Una herramienta que pidió el modelo en el turno, para mostrarla en la tabla.
+    """Una herramienta del turno, para mostrarla en la tabla.
     `resumen` es la frase segura del log (D74): sin valores del contrato ni nombres."""
 
     herramienta: str
@@ -123,11 +166,9 @@ class Turno:
     motivo: MotivoTurno
     llamadas: list[LlamadaRealizada] = field(default_factory=list)
     uso: Uso = field(default_factory=Uso)  # tokens de ESTE turno
-
-    @property
-    def pendientes(self) -> list[LlamadaRealizada]:
-        """Las acciones que esperan la aprobación de la analista (Paso 14)."""
-        return [llamada for llamada in self.llamadas if llamada.estado == "pendiente"]
+    # Las tarjetas abiertas al terminar el turno: lo que el front muestra con los botones
+    # Aprobar y Rechazar (y el chat de la terminal, como preguntas).
+    pendientes: tuple[ConfirmacionPendiente, ...] = ()
 
 
 class Agente:
@@ -146,16 +187,45 @@ class Agente:
         # Las definiciones se arman una vez: siempre iguales, para la caché (D59).
         self._definiciones = definiciones_de(registro)
 
+    # --- Las dos entradas: un mensaje escrito o un botón ---------------------------------
     def responder(self, sesion: Sesion, texto: str) -> Turno:
-        """Atiende un mensaje de la analista y devuelve el turno completo."""
-        sesion.agregar_del_usuario(Mensaje.del_usuario(texto))
+        """Atiende un mensaje de la analista y devuelve el turno completo.
+        Si había tarjetas abiertas, se cancelan antes (D80): un texto nunca las aprueba."""
         llamadas: list[LlamadaRealizada] = []
-        uso_turno = Uso()
+        self._cancelar_pendientes(sesion, llamadas)
+        sesion.agregar_del_usuario(Mensaje.del_usuario(texto))
+        return self._continuar(sesion, llamadas)
 
+    def resolver(self, sesion: Sesion, confirmacion_id: str, *, aprobar: bool) -> Turno:
+        """La analista pulsó Aprobar (aprobar=True) o Rechazar en una tarjeta.
+
+        Aprobar ejecuta la acción guardada, con sus argumentos fijos; Rechazar la descarta.
+        Si todavía quedan tarjetas abiertas, el modelo NO se llama (D79): espera a que la
+        analista las resuelva todas y entonces recibe todas las decisiones juntas."""
+        pendiente = sesion.tomar_pendiente(confirmacion_id)
+        if pendiente is None:
+            texto = MENSAJE_NO_ENCONTRADA.format(id=confirmacion_id)
+            return self._turno(sesion, texto, "confirmacion_no_encontrada", [], Uso())
+
+        llamadas: list[LlamadaRealizada] = []
+        if aprobar:
+            self._ejecutar_aprobada(pendiente, sesion, llamadas)
+        else:
+            self._rechazar(pendiente, sesion, llamadas)
+
+        if sesion.pendientes:
+            texto = MENSAJE_ESPERANDO.format(cuantas=len(sesion.pendientes))
+            return self._turno(sesion, texto, "esperando_aprobacion", llamadas, Uso())
+        return self._continuar(sesion, llamadas)
+
+    # --- El bucle ----------------------------------------------------------------------
+    def _continuar(self, sesion: Sesion, llamadas: list[LlamadaRealizada]) -> Turno:
+        """Pregunta al modelo y atiende lo que pida, hasta que responda o llegue a un tope."""
+        uso_turno = Uso()
         for _ in range(self._topes.iteraciones):
             if sesion.uso.total >= self._topes.tokens_sesion:
                 mensaje = MENSAJE_TOPE_TOKENS.format(tope=self._topes.tokens_sesion)
-                return Turno(mensaje, "tope_tokens_sesion", llamadas, uso_turno)
+                return self._turno(sesion, mensaje, "tope_tokens_sesion", llamadas, uso_turno)
             try:
                 respuesta = self._adaptador.enviar(
                     sistema=self._instrucciones.texto,
@@ -164,7 +234,7 @@ class Agente:
                 )
             except ErrorLLM as error:
                 # La sesión sigue viva: el próximo mensaje de la analista vuelve a intentar.
-                return Turno(error.mensaje, "error_modelo", llamadas, uso_turno)
+                return self._turno(sesion, error.mensaje, "error_modelo", llamadas, uso_turno)
 
             sesion.sumar_uso(respuesta.uso)
             uso_turno = uso_turno.mas(respuesta.uso)
@@ -175,7 +245,7 @@ class Agente:
             match respuesta.motivo_fin:
                 case "herramientas" if respuesta.llamadas:
                     resultados = [
-                        self._ejecutar(llamada, sesion, llamadas) for llamada in respuesta.llamadas
+                        self._atender(llamada, sesion, llamadas) for llamada in respuesta.llamadas
                     ]
                     sesion.agregar_del_usuario(Mensaje.con_resultados(resultados))
                 case "pausa":
@@ -183,51 +253,51 @@ class Agente:
                 case "tope_tokens":
                     self._cerrar_sin_ejecutar(respuesta, sesion, llamadas)
                     texto_final = _unir(respuesta.texto, MENSAJE_CORTADA)
-                    return Turno(texto_final, "respuesta_cortada", llamadas, uso_turno)
+                    return self._turno(
+                        sesion, texto_final, "respuesta_cortada", llamadas, uso_turno
+                    )
                 case "rechazo":
                     self._cerrar_sin_ejecutar(respuesta, sesion, llamadas)
-                    return Turno(MENSAJE_RECHAZO, "rechazo", llamadas, uso_turno)
+                    return self._turno(sesion, MENSAJE_RECHAZO, "rechazo", llamadas, uso_turno)
                 case "contexto_lleno":
                     self._cerrar_sin_ejecutar(respuesta, sesion, llamadas)
-                    return Turno(MENSAJE_CONTEXTO_LLENO, "contexto_lleno", llamadas, uso_turno)
+                    return self._turno(
+                        sesion, MENSAJE_CONTEXTO_LLENO, "contexto_lleno", llamadas, uso_turno
+                    )
                 case _:  # "fin" (o "herramientas" sin ninguna pedida): el modelo respondió
                     self._cerrar_sin_ejecutar(respuesta, sesion, llamadas)
-                    return Turno(respuesta.texto, "respondio", llamadas, uso_turno)
+                    return self._turno(sesion, respuesta.texto, "respondio", llamadas, uso_turno)
 
         mensaje = MENSAJE_TOPE_ITERACIONES.format(
             tope=self._topes.iteraciones, llamadas=len(llamadas)
         )
-        return Turno(mensaje, "tope_iteraciones", llamadas, uso_turno)
+        return self._turno(sesion, mensaje, "tope_iteraciones", llamadas, uso_turno)
 
-    # --- Herramientas ------------------------------------------------------------------
-    def _ejecutar(
+    @staticmethod
+    def _turno(
+        sesion: Sesion,
+        texto: str,
+        motivo: MotivoTurno,
+        llamadas: list[LlamadaRealizada],
+        uso: Uso,
+    ) -> Turno:
+        """Arma el turno con las tarjetas que siguen abiertas en la sesión."""
+        return Turno(texto, motivo, llamadas, uso, sesion.pendientes)
+
+    # --- Herramientas pedidas por el modelo ----------------------------------------------
+    def _atender(
         self,
         llamada: LlamadaHerramienta,
         sesion: Sesion,
         llamadas: list[LlamadaRealizada],
     ) -> ResultadoHerramienta:
-        """Ejecuta UNA herramienta pedida por el modelo y anota la llamada para la tabla.
-        Nunca lanza excepciones: el registro ya convierte cualquier error en un Resultado."""
-        ctx = sesion.contexto
+        """Atiende UNA herramienta pedida por el modelo: la ejecuta o, si requiere
+        aprobación, crea la tarjeta. Nunca lanza excepciones."""
         herramienta = self._registro.obtener(llamada.nombre)
         if herramienta is not None and herramienta.requiere_confirmacion:
-            # D71: no se ejecuta. Se deja en el log, igual que las demás llamadas (CA4).
-            mensaje_id = llamada.argumentos.get("mensaje_id")
-            registrar_llamada(
-                ctx.ruta_log,
-                herramienta=llamada.nombre,
-                sesion_id=ctx.sesion_id,
-                mensaje_id=mensaje_id if isinstance(mensaje_id, str) else None,
-                ok=False,
-                resumen=RESUMEN_PENDIENTE,
-                nombres_sensibles=ctx.nombres_sensibles,
-            )
-            llamadas.append(
-                LlamadaRealizada(llamada.nombre, llamada.argumentos, "pendiente", RESUMEN_PENDIENTE)
-            )
-            contenido = Resultado[object](ok=False, error=MENSAJE_PENDIENTE).model_dump_json()
-            return ResultadoHerramienta(llamada_id=llamada.id, contenido=contenido)
+            return self._crear_tarjeta(herramienta, llamada, sesion, llamadas)
 
+        ctx = sesion.contexto
         resultado = self._registro.ejecutar(llamada.nombre, llamada.argumentos, ctx)
         resumen = ultimo_resumen(ctx.ruta_log, llamada.nombre) or resultado.error or "ok"
         estado: EstadoLlamada = "ok" if resultado.ok else "error"
@@ -240,6 +310,79 @@ class Agente:
             es_error=not resultado.ok,
         )
 
+    def _crear_tarjeta(
+        self,
+        herramienta: Herramienta,
+        llamada: LlamadaHerramienta,
+        sesion: Sesion,
+        llamadas: list[LlamadaRealizada],
+    ) -> ResultadoHerramienta:
+        """D76: se valida todo y se arma la tarjeta, SIN ejecutar. Si algo está mal, no hay
+        tarjeta: el modelo recibe el error y puede corregir el pedido."""
+        ctx = sesion.contexto
+        descripcion = herramienta.describir(llamada.argumentos, ctx)
+        if not descripcion.ok or descripcion.data is None:
+            error = descripcion.error or "no se pudo preparar la confirmación"
+            _anotar(ctx, llamada.nombre, llamada.argumentos, ok=False, resumen=error)
+            llamadas.append(LlamadaRealizada(llamada.nombre, llamada.argumentos, "error", error))
+            contenido = Resultado[object](ok=False, error=error).model_dump_json()
+            return ResultadoHerramienta(llamada_id=llamada.id, contenido=contenido, es_error=True)
+
+        pendiente = sesion.nueva_pendiente(llamada.nombre, llamada.argumentos, descripcion.data)
+        resumen = RESUMEN_PENDIENTE.format(id=pendiente.id)
+        _anotar(ctx, llamada.nombre, llamada.argumentos, ok=False, resumen=resumen)
+        llamadas.append(LlamadaRealizada(llamada.nombre, llamada.argumentos, "pendiente", resumen))
+        aviso = MENSAJE_PENDIENTE.format(id=pendiente.id, tarjeta=pendiente.tarjeta)
+        contenido = Resultado[object](ok=False, error=aviso).model_dump_json()
+        return ResultadoHerramienta(llamada_id=llamada.id, contenido=contenido)
+
+    # --- Lo que decide la analista ------------------------------------------------------
+    def _ejecutar_aprobada(
+        self, pendiente: ConfirmacionPendiente, sesion: Sesion, llamadas: list[LlamadaRealizada]
+    ) -> None:
+        """Aprobar: se ejecuta la acción guardada, con sus argumentos fijos (D77)."""
+        ctx = sesion.contexto
+        resultado = self._registro.ejecutar_aprobada(
+            pendiente.herramienta, pendiente.argumentos, ctx
+        )
+        resumen = ultimo_resumen(ctx.ruta_log, pendiente.herramienta) or resultado.error or "ok"
+        estado: EstadoLlamada = "ok" if resultado.ok else "error"
+        llamadas.append(
+            LlamadaRealizada(pendiente.herramienta, pendiente.argumentos, estado, resumen)
+        )
+        sesion.agregar_aviso(
+            AVISO_APROBADA.format(
+                id=pendiente.id,
+                herramienta=pendiente.herramienta,
+                resultado=resultado.model_dump_json(exclude_none=True),
+            )
+        )
+
+    def _rechazar(
+        self, pendiente: ConfirmacionPendiente, sesion: Sesion, llamadas: list[LlamadaRealizada]
+    ) -> None:
+        """Rechazar: no se ejecuta nada; queda en el log y el modelo recibe el aviso."""
+        resumen = RESUMEN_RECHAZADA.format(id=pendiente.id)
+        _anotar(sesion.contexto, pendiente.herramienta, pendiente.argumentos, False, resumen)
+        llamadas.append(
+            LlamadaRealizada(pendiente.herramienta, pendiente.argumentos, "rechazada", resumen)
+        )
+        sesion.agregar_aviso(AVISO_RECHAZADA.format(id=pendiente.id, tarjeta=pendiente.tarjeta))
+
+    def _cancelar_pendientes(self, sesion: Sesion, llamadas: list[LlamadaRealizada]) -> None:
+        """D80: un mensaje nuevo cancela las tarjetas abiertas. Nada se ejecuta."""
+        canceladas = sesion.tomar_todas()
+        for pendiente in canceladas:
+            resumen = RESUMEN_CANCELADA.format(id=pendiente.id)
+            _anotar(sesion.contexto, pendiente.herramienta, pendiente.argumentos, False, resumen)
+            llamadas.append(
+                LlamadaRealizada(pendiente.herramienta, pendiente.argumentos, "cancelada", resumen)
+            )
+        if canceladas:
+            lista = " ".join(f"{p.id}: {p.tarjeta}" for p in canceladas)
+            sesion.agregar_aviso(AVISO_CANCELADAS.format(lista=lista))
+
+    # --- Varios ------------------------------------------------------------------------
     def _cerrar_sin_ejecutar(
         self, respuesta: Respuesta, sesion: Sesion, llamadas: list[LlamadaRealizada]
     ) -> None:
@@ -273,6 +416,23 @@ class Agente:
             cache_leida=respuesta.uso.cache_leida,
             cache_escrita=respuesta.uso.cache_escrita,
         )
+
+
+def _anotar(
+    ctx: Contexto, herramienta: str, argumentos: Mapping[str, object], ok: bool, resumen: str
+) -> None:
+    """Una línea en el log para algo que NO ejecutó la herramienta (tarjeta creada,
+    rechazada o cancelada), para que todo pedido quede visible (CA4)."""
+    mensaje_id = argumentos.get("mensaje_id")
+    registrar_llamada(
+        ctx.ruta_log,
+        herramienta=herramienta,
+        sesion_id=ctx.sesion_id,
+        mensaje_id=mensaje_id if isinstance(mensaje_id, str) else None,
+        ok=ok,
+        resumen=resumen,
+        nombres_sensibles=ctx.nombres_sensibles,
+    )
 
 
 def _unir(*partes: str) -> str:

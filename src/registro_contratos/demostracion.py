@@ -8,7 +8,9 @@ llama por el registro, igual que el modelo):
      contratos_registrar. Un mensaje con campos en revisión queda SIN registrar: registrar
      se niega, como debe ser (principio 3);
   3. la analista confirma los campos dudosos (CONFIRMACIONES_DE_LA_ANALISTA) y se vuelve
-     a registrar;
+     a registrar. Aquí la demo HACE de analista: cada confirmación va como aprobada
+     (REGISTRO.ejecutar_aprobada), igual que si hubiera pulsado Aprobar en la tarjeta.
+     Sin esa aprobación, contratos_confirmar_campo se niega a ejecutarse (D77);
   4. contratos_alertas.
 
 Lo usan scripts/demo.py (que lo muestra en la terminal) y las pruebas (que comparan el
@@ -105,6 +107,12 @@ def procesar_buzon(
         al_llamar(llamada)
         return llamada
 
+    def aprobar(nombre: str, **argumentos: object) -> Llamada:
+        """Lo que pasa cuando la analista pulsa Aprobar en la tarjeta."""
+        llamada = _llamar(ctx, nombre, argumentos, aprobada=True)
+        al_llamar(llamada)
+        return llamada
+
     al_avanzar("Leer el buzón")
     buzon = llamar("contratos_leer_buzon")
     if not buzon.ok or buzon.data is None:
@@ -140,7 +148,7 @@ def procesar_buzon(
             argumentos: dict[str, object] = {"campo": campo, "decision": decision}
             if valor is not None:
                 argumentos["valor"] = valor
-            confirmacion = llamar(
+            confirmacion = aprobar(
                 "contratos_confirmar_campo", mensaje_id=fila.mensaje_id, **argumentos
             )
             if not confirmacion.ok:
@@ -171,9 +179,15 @@ def _registrar(
         resultado.inesperados.append(f"{fila.mensaje_id}: {registro.resumen}")
 
 
-def _llamar(ctx: Contexto, nombre: str, argumentos: Mapping[str, object]) -> Llamada:
-    """Llama la herramienta por el registro y toma la frase que dejó en el log."""
-    respuesta = REGISTRO.ejecutar(nombre, argumentos, ctx)
+def _llamar(
+    ctx: Contexto, nombre: str, argumentos: Mapping[str, object], *, aprobada: bool = False
+) -> Llamada:
+    """Llama la herramienta por el registro y toma la frase que dejó en el log.
+    `aprobada=True` solo para las acciones que la analista aprobó."""
+    if aprobada:
+        respuesta = REGISTRO.ejecutar_aprobada(nombre, argumentos, ctx)
+    else:
+        respuesta = REGISTRO.ejecutar(nombre, argumentos, ctx)
     return Llamada(
         herramienta=nombre,
         argumentos=argumentos,

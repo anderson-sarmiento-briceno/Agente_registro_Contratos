@@ -6,7 +6,7 @@ Todo lo que depende del entorno entra por aquí, y así las pruebas y la demo pu
 la fecha (RN8) o usar una carpeta temporal en lugar de la real.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -20,6 +20,18 @@ CARPETA_SALIDA = "out"
 ARCHIVO_LOG = "log.jsonl"
 
 
+@dataclass(frozen=True)
+class Aprobacion:
+    """La aprobación de la persona para UNA ejecución de una herramienta con
+    `requiere_confirmacion` (Paso 14, D77): qué herramienta y con qué argumentos exactos.
+
+    La pone el servidor cuando la analista pulsa Aprobar, justo antes de ejecutar. La
+    herramienta la revisa y la gasta: sirve una sola vez y solo para esos argumentos."""
+
+    herramienta: str
+    argumentos: Mapping[str, object]
+
+
 @dataclass
 class Contexto:
     raiz: Path  # raíz del proyecto (o una copia temporal en las pruebas)
@@ -31,9 +43,12 @@ class Contexto:
     # Nombres de personas que nunca deben quedar en el log (por ejemplo, los
     # representantes legales que encuentre la extracción). Se van agregando.
     nombres_sensibles: set[str] = field(default_factory=set)
-    # Quién está trabajando: queda en cada confirmación (HU-4). Por ahora "analista"; en
-    # el Paso 14 será el usuario de la sesión del front.
+    # Quién está trabajando: queda en cada confirmación (HU-4). Lo pone la sesión (D81):
+    # en el chat, la opción --usuario; en la web, el servidor. Nunca el modelo.
     usuario: str = "analista"
+    # La aprobación vigente para la próxima herramienta con `requiere_confirmacion` (D77).
+    # Casi siempre None: solo existe durante la ejecución que la analista aprobó.
+    aprobacion: Aprobacion | None = None
     # El reloj para el momento exacto del historial. Se inyecta, igual que `hoy`, para que
     # las pruebas y la demo puedan fijarlo y obtener siempre el mismo resultado.
     reloj: Callable[[], datetime] = field(default=lambda: datetime.now(UTC), repr=False)

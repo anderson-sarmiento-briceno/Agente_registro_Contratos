@@ -223,32 +223,8 @@ def test_una_herramienta_que_no_existe_es_un_error_mas(
     assert "no existe" in llamada.resumen
 
 
-def test_confirmar_un_campo_queda_pendiente_y_no_se_ejecuta(
-    sesion: Sesion, instrucciones: Instrucciones
-) -> None:
-    argumentos: dict[str, object] = {
-        "mensaje_id": "msg-006",
-        "campo": "valor",
-        "decision": "aceptar",
-    }
-    falso = ModeloFalso(
-        [pide("contratos_confirmar_campo", argumentos), responde("Espero su aprobación.")]
-    )
-    turno = _agente(falso, instrucciones).responder(sesion, "sí, acepto el valor")
-
-    [llamada] = turno.pendientes
-    assert llamada.herramienta == "contratos_confirmar_campo"
-    assert llamada.estado == "pendiente"
-    # No se ejecutó: no hay ninguna extracción (ni confirmación) guardada.
-    assert not sesion.contexto.ruta_out("extracciones").exists()
-    # El modelo recibió que la acción espera el botón Aprobar.
-    [resultado] = _resultados(falso.envios[1].mensajes[-1])
-    assert "Aprobar" in json.loads(resultado.contenido)["error"]
-    # Y quedó en el log, como toda llamada (CA4).
-    lineas = sesion.contexto.ruta_log.read_text(encoding="utf-8").splitlines()
-    herramientas = [json.loads(linea) for linea in lineas if "llamada_herramienta" in linea]
-    assert herramientas[-1]["resumen"] == "pendiente de aprobación"
-    assert herramientas[-1]["mensaje_id"] == "msg-006"
+# La confirmación humana (tarjetas, Aprobar, Rechazar) se prueba en
+# test_confirmacion_humana.py (Paso 14).
 
 
 def test_una_respuesta_cortada_no_ejecuta_lo_que_pidio(

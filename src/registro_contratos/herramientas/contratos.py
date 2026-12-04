@@ -432,22 +432,10 @@ def _resumir_confirmacion(resultado: ResultadoConfirmacion) -> str:
     return f"{resultado.campo}: {resultado.decision}; quedan en revisión: {pendientes}"
 
 
-@REGISTRO.herramienta(
-    nombre="contratos_confirmar_campo",
-    descripcion=(
-        "Confirma un campo en revisión de un mensaje ya extraído: aceptar el valor propuesto "
-        "o corregirlo con el valor que dio la analista. El valor corregido se valida igual "
-        "que uno extraído. Requiere la aprobación de la persona: el servidor muestra qué se "
-        "va a escribir y solo se ejecuta si pulsa Aprobar. Devuelve los campos que siguen "
-        "en revisión."
-    ),
-    argumentos=ConfirmarCampoArgs,
-    requiere_confirmacion=True,
-    resumir=_resumir_confirmacion,
-)
-def confirmar_campo(
-    args: ConfirmarCampoArgs, ctx: Contexto
-) -> Resultado[ResultadoConfirmacion]:
+def _aplicar_confirmacion(args: ConfirmarCampoArgs, ctx: Contexto) -> ContratoExtraido:
+    """Calcula la extracción con el campo confirmado, SIN guardarla. La usan la tarjeta
+    (para mostrar qué se escribirá) y la herramienta (que además la guarda): así las dos
+    revisan exactamente lo mismo."""
     # 1. Un mensaje ya registrado no se cambia: el maestro ya tiene esos valores.
     procesado = dict(_procesados(ctx)).get(args.mensaje_id)
     if procesado is not None:
@@ -455,11 +443,10 @@ def confirmar_campo(
             f"el mensaje {args.mensaje_id} ya se registró ({procesado.clasificacion}); "
             "sus campos ya no se pueden cambiar"
         )
-
-    # 2. Se aplica sobre la extracción GUARDADA y se vuelve a guardar (D3).
+    # 2. Se aplica sobre la extracción GUARDADA (D3): el modelo no transporta valores.
     contrato = _extraccion_guardada(ctx, args.mensaje_id)
     try:
-        confirmado = confirmar(
+        return confirmar(
             contrato,
             nombre=args.campo,
             decision=args.decision,
@@ -470,6 +457,43 @@ def confirmar_campo(
         )
     except ConfirmacionInvalida as error:
         raise ErrorHerramienta(str(error)) from error
+
+
+def _tarjeta_confirmacion(args: ConfirmarCampoArgs, ctx: Contexto) -> str:
+    """El texto de la tarjeta que la analista aprueba o rechaza (D76). Por ejemplo:
+    «Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); antes «2027-07-31».»
+    Lleva valores del contrato a propósito: la analista tiene que ver qué aprueba. Por eso
+    este texto no va al log."""
+    confirmado = _aplicar_confirmacion(args, ctx)
+    decision = confirmado.confirmaciones[-1]
+    contrato = confirmado.id_contrato.valor or "el contrato"
+    donde = f"{args.campo} de {contrato} ({args.mensaje_id})"
+    if args.decision == "aceptar":
+        return f"Se confirmará «{decision.valor_confirmado}» en {donde}, el valor propuesto."
+    antes = decision.valor_anterior if decision.valor_anterior is not None else "sin valor"
+    return f"Se escribirá «{decision.valor_confirmado}» en {donde}; antes «{antes}»."
+
+
+@REGISTRO.herramienta(
+    nombre="contratos_confirmar_campo",
+    descripcion=(
+        "Confirma un campo en revisión de un mensaje ya extraído: aceptar el valor propuesto "
+        "o corregirlo con el valor que dio la analista. El valor corregido se valida igual "
+        "que uno extraído. Requiere la aprobación de la persona: al pedirla no se ejecuta; "
+        "el sistema le muestra a la analista una tarjeta con lo que se va a escribir y solo "
+        "se ejecuta si pulsa Aprobar. Su decisión llega después en un aviso del sistema, "
+        "con los campos que siguen en revisión."
+    ),
+    argumentos=ConfirmarCampoArgs,
+    requiere_confirmacion=True,
+    resumir=_resumir_confirmacion,
+    describir=_tarjeta_confirmacion,
+)
+def confirmar_campo(
+    args: ConfirmarCampoArgs, ctx: Contexto
+) -> Resultado[ResultadoConfirmacion]:
+    # 1 y 2. Se revisa y se aplica sobre la extracción guardada, y se vuelve a guardar.
+    confirmado = _aplicar_confirmacion(args, ctx)
     guardar_extraccion(ctx.ruta_out(CARPETA_EXTRACCIONES), confirmado)
 
     # 3. Qué falta: se vuelve a clasificar (puede quedar algún conflicto con el maestro).

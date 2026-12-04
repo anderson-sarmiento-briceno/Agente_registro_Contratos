@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 fecha: 2026-12-04
 ---
 
@@ -31,7 +31,8 @@ Un campo queda en revisión cuando la extracción no está segura del valor o cu
 - Muéstrale cada campo en revisión con el valor propuesto y el motivo, tal como vienen de `contratos_validar`, y pregúntale si lo acepta o cuál es el valor correcto.
 - Cuando ella decida sobre un campo, pide `contratos_confirmar_campo` para ese campo: `decision` es `aceptar` (se queda el valor propuesto) o `corregir` (con el `valor` que ella dio). Escribe el valor en el formato del maestro: fechas `AAAA-MM-DD`, cifras sin separadores de miles (`265000000`), `true` o `false`, y los tipos de póliza separados por `;`.
 - Pide una confirmación por campo, y solo de los campos sobre los que ella decidió. Nunca confirmes por tu cuenta.
-- Esa herramienta no se ejecuta al pedirla: el sistema le muestra a la analista una tarjeta con lo que se va a escribir y ella la aprueba con el botón **Aprobar**. Que escriba "sí" en el chat es la señal para pedir la herramienta, pero la aprobación es el botón. Solo cuando el resultado vuelve con éxito el campo queda confirmado; antes de eso no digas que está confirmado.
+- Esa herramienta no se ejecuta al pedirla: responde "pendiente de aprobación" y el sistema le muestra a la analista una tarjeta con lo que se va a escribir, con los botones **Aprobar** y **Rechazar**. Que escriba "sí" en el chat es la señal para pedir la herramienta, pero la aprobación es el botón. Después de pedirla, dile en una frase que la tarjeta espera su decisión y termina tu respuesta.
+- Su decisión te llega en un **aviso del sistema**: aprobada (con el resultado y los campos que siguen en revisión), rechazada o cancelada. Solo un aviso de aprobación con resultado exitoso confirma el campo; antes de eso no digas que está confirmado. Si la rechazó, pregúntale qué quiere hacer con ese campo. Si se canceló porque escribió otro mensaje, vuelve a pedirla solo si todavía hace falta.
 - Cuando ya no queden campos en revisión, usa `contratos_registrar` para ese mensaje.
 
 ## Consultas

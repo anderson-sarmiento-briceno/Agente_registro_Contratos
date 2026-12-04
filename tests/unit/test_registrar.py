@@ -15,7 +15,7 @@ from registro_contratos.config import RAIZ_PROYECTO
 from registro_contratos.dominio.extraccion.almacen import guardar_extraccion, leer_extraccion
 from registro_contratos.dominio.extraccion.confianza import CAMPOS_REVISABLES, campo
 from registro_contratos.dominio.lectura import leer_maestro
-from registro_contratos.herramientas.base import REGISTRO, Json
+from registro_contratos.herramientas.base import REGISTRO, Json, Resultado
 from registro_contratos.herramientas.contexto import Contexto
 from registro_contratos.herramientas.contratos import CampoConfirmable
 
@@ -32,9 +32,19 @@ def ctx(tmp_path: Path) -> Contexto:
     )
 
 
+def _ejecutar(ctx: Contexto, nombre: str, argumentos: Mapping[str, object]) -> Resultado[Json]:
+    """Llama la herramienta por el registro. Las que requieren confirmación van como
+    APROBADAS: aquí se prueba lo que hace la herramienta; el botón (la tarjeta, aprobar,
+    rechazar) se prueba en test_ciclo.py."""
+    herramienta = REGISTRO.obtener(nombre)
+    if herramienta is not None and herramienta.requiere_confirmacion:
+        return REGISTRO.ejecutar_aprobada(nombre, argumentos, ctx)
+    return REGISTRO.ejecutar(nombre, argumentos, ctx)
+
+
 def _llamar(ctx: Contexto, nombre: str, **argumentos: object) -> Json:
     """Llama la herramienta como lo hará el agente y exige que salga bien."""
-    resultado = REGISTRO.ejecutar(nombre, argumentos, ctx)
+    resultado = _ejecutar(ctx, nombre, argumentos)
     assert resultado.ok and resultado.data is not None, resultado.error
     return resultado.data
 
@@ -214,7 +224,8 @@ def test_al_registrar_msg_006_el_historial_dice_que_campos_confirmo(ctx: Context
 
 def test_un_valor_corregido_invalido_no_se_guarda(ctx: Contexto) -> None:
     _llamar(ctx, "contratos_extraer", mensaje_id="msg-006")
-    resultado = REGISTRO.ejecutar(
+    resultado = _ejecutar(
+        ctx,
         "contratos_confirmar_campo",
         {
             "mensaje_id": "msg-006",
@@ -222,11 +233,56 @@ def test_un_valor_corregido_invalido_no_se_guarda(ctx: Contexto) -> None:
             "decision": "corregir",
             "valor": "31/08/2027",
         },
-        ctx,
     )
     assert resultado.error == "fecha_fin: la fecha «31/08/2027» debe tener el formato AAAA-MM-DD"
     guardada = leer_extraccion(ctx.ruta_out("extracciones"), "msg-006")
     assert guardada is not None and guardada.confirmaciones == []
+
+
+def test_sin_aprobacion_la_confirmacion_no_se_guarda(ctx: Contexto) -> None:
+    """D77: aunque alguien llame la herramienta directamente, sin Aprobar no escribe."""
+    _llamar(ctx, "contratos_extraer", mensaje_id="msg-006")
+    argumentos = {"mensaje_id": "msg-006", "campo": "valor", "decision": "aceptar"}
+    resultado = REGISTRO.ejecutar("contratos_confirmar_campo", argumentos, ctx)
+    assert resultado.error is not None and "botón Aprobar" in resultado.error
+    guardada = leer_extraccion(ctx.ruta_out("extracciones"), "msg-006")
+    assert guardada is not None and guardada.confirmaciones == []
+
+
+@pytest.mark.parametrize(
+    ("argumentos", "tarjeta"),
+    [
+        (
+            {"campo": "fecha_fin", "decision": "corregir", "valor": "2027-08-31"},
+            "Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); antes «2027-07-31».",
+        ),
+        (
+            {"campo": "valor", "decision": "aceptar"},
+            "Se confirmará «0» en valor de CM-2026-03 (msg-006), el valor propuesto.",
+        ),
+    ],
+)
+def test_la_tarjeta_dice_que_se_va_a_escribir(
+    ctx: Contexto, argumentos: dict[str, object], tarjeta: str
+) -> None:
+    _llamar(ctx, "contratos_extraer", mensaje_id="msg-006")
+    herramienta = REGISTRO.obtener("contratos_confirmar_campo")
+    assert herramienta is not None
+    assert herramienta.describir({"mensaje_id": "msg-006", **argumentos}, ctx).data == tarjeta
+    # Armar la tarjeta no confirma nada.
+    guardada = leer_extraccion(ctx.ruta_out("extracciones"), "msg-006")
+    assert guardada is not None and guardada.confirmaciones == []
+
+
+def test_no_hay_tarjeta_para_un_valor_invalido(ctx: Contexto) -> None:
+    _llamar(ctx, "contratos_extraer", mensaje_id="msg-006")
+    herramienta = REGISTRO.obtener("contratos_confirmar_campo")
+    assert herramienta is not None
+    argumentos = {
+        "mensaje_id": "msg-006", "campo": "fecha_fin", "decision": "corregir", "valor": "mañana",
+    }
+    descripcion = herramienta.describir(argumentos, ctx)
+    assert descripcion.error == "fecha_fin: la fecha «mañana» debe tener el formato AAAA-MM-DD"
 
 
 def test_un_campo_que_no_existe_lo_rechaza_el_esquema(ctx: Contexto) -> None:
@@ -269,10 +325,10 @@ def test_registrar_dos_veces_no_duplica(ctx: Contexto) -> None:
 
 def test_un_mensaje_registrado_ya_no_se_confirma(ctx: Contexto) -> None:
     _registrar(ctx, "msg-001")
-    resultado = REGISTRO.ejecutar(
+    resultado = _ejecutar(
+        ctx,
         "contratos_confirmar_campo",
         {"mensaje_id": "msg-001", "campo": "valor", "decision": "aceptar"},
-        ctx,
     )
     assert resultado.error == (
         "el mensaje msg-001 ya se registró (nuevo); sus campos ya no se pueden cambiar"
