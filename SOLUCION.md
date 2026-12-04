@@ -27,7 +27,7 @@
 | 10 | Demostración sin modelo y pruebas *golden* | F1 | ✅ |
 | 11 | Adaptador del modelo de lenguaje | F2 | ✅ |
 | 12 | System prompt y base de conocimiento | F2 | ✅ |
-| 13 | Ciclo del agente | F2 | ⬜ |
+| 13 | Ciclo del agente | F2 | ✅ |
 | 14 | Confirmación humana en el servidor | F2 | ⬜ |
 | 15 | Guardarraíles | F2 | ⬜ |
 | 16 | API | F2 | ⬜ |
@@ -251,8 +251,22 @@
 ### Paso 13 · Ciclo del agente
 **Objetivo:** el bucle prompt → modelo → herramientas → respuesta, con topes.
 **Hecho cuando:** `Agente.responder(sesion, mensaje)` ejecuta las herramientas que pide el modelo, devuelve el turno con las llamadas en orden y respeta el tope de 25 iteraciones por turno y el de tokens por sesión (el mensaje del tope lo arma el código). Un error de una herramienta o del modelo no cierra la sesión. `scripts/chat.py` permite conversar en la terminal y muestra la tabla de herramientas por turno.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente ya trabaja solo dentro de un turno. Recibe el mensaje de la analista, le pregunta al modelo, ejecuta las herramientas que este pide, le devuelve los resultados y repite hasta que el modelo responde. Todo queda contado y con topes, y ningún error cierra la conversación.
+- **La sesión** (`agente/sesion.py`): guarda la conversación de una analista, la fecha de hoy, su carpeta de trabajo y los tokens gastados. El historial solo crece.
+  - La fecha de hoy se le dice al modelo **una sola vez**, en un aviso del sistema dentro de la conversación: "Fecha de hoy de esta sesión: 2026-09-03 (jueves)". Así el prompt sigue igual y la caché sirve.
+- **El ciclo** (`agente/ciclo.py`, `Agente.responder(sesion, texto)`): repite "preguntar al modelo → ejecutar lo que pidió" hasta que el modelo responde. Devuelve el **turno**: el texto, por qué terminó y la lista de herramientas llamadas en orden, con su estado (✓ bien, ✗ falló, ⏸ espera aprobación, ○ no se ejecutó) y la frase del log.
+  - Si el modelo pide varias herramientas a la vez, se ejecutan una tras otra en ese orden y todos los resultados vuelven juntos.
+- **Topes** (`LLM_TOPE_ITERACIONES` = 25 vueltas por turno y `LLM_TOPE_TOKENS_SESION` = 400.000 tokens por sesión, en `.env`): si se llega a uno, el agente se detiene con un mensaje que arma el código, no el modelo. Por ejemplo: "Llegué al límite de 25 pasos en este turno y me detuve para no gastar de más… Escríbame «continúa» para seguir".
+- **Errores que no cierran la sesión:**
+  - una herramienta que falla o que no existe vuelve al modelo como error, y él sigue con el siguiente mensaje del lote;
+  - si el modelo no responde (red, sobrecarga, clave), la analista ve el error en español y puede volver a escribir;
+  - una respuesta cortada, un rechazo o una conversación demasiado larga terminan el turno con un aviso claro.
+- **`contratos_confirmar_campo` no se ejecuta todavía**: queda "⏸ pendiente de aprobación" y el modelo recibe ese aviso. El botón Aprobar llega en el Paso 14.
+- **El log** (`out/log.jsonl`) agrega una línea por cada llamada al modelo: modelo, versión de las instrucciones, motivo de fin y tokens. Nunca el texto de la conversación.
+- **El chat en la terminal** (`scripts/chat.py`): después de cada respuesta muestra la tabla de herramientas del turno, la respuesta y el costo del turno y de la sesión (`agente/llm/costos.py`). `--hoy` fija la fecha y `--salida out/prueba` trabaja en una carpeta aparte, nunca fuera de `out/`. Usa el modelo real: gasta dinero y se corre solo con aprobación.
+- **Pruebas sin gastar:** con el modelo falso se recorre un mensaje de punta a punta, los topes, los errores, la fecha una sola vez y la confirmación pendiente. Cada prueba verifica que el historial quede como lo exige la API. 504 pruebas.
 
 ### Paso 14 · Confirmación humana en el servidor
 **Objetivo:** que nada dudoso se escriba sin una aprobación explícita de la persona.
@@ -546,6 +560,8 @@ Ejemplo, el contrato marco de `msg-006`:
 - **Caché:** las definiciones de las herramientas y el prompt se repiten en cada llamada, así que se guardan en caché y después se cobran a una décima parte. En la primera prueba real se leyeron 2.992 tokens de la caché y solo 4 se cobraron como entrada normal.
 - **Costo medido:** una llamada que pide una herramienta costó unos **US$0,00005**. El costo por mensaje procesado se mide con el ciclo completo (Pasos 13 y 18).
 - **Reintentos:** los hace el SDK (2, solo cuando sirve: límite, sobrecarga, red), para no gastar llamadas de más.
+- *(Paso 12)* Con el prompt real, la primera llamada escribió 8.534 tokens en la caché: unos **US$0,00108**. Las siguientes los leen a una décima parte.
+- *(Paso 13)* El chat muestra el costo de cada turno y de la sesión. El tope de 400.000 tokens por sesión limita el gasto de una conversación a unos pocos centavos de dólar.
 
 ## B7 · Ciclo del agente y confirmación humana
 **Se alimenta de:** Pasos 12, 13 y 14.
@@ -562,6 +578,20 @@ config/reglas.yaml               → "Valores configurados" (se genera solo)
 - **Lo que el prompt le pide al modelo:** procesar todo el lote en el orden de las herramientas, no insistir cuando `contratos_registrar` se niega, mostrar cada campo en revisión y pedir `contratos_confirmar_campo` solo con la decisión de la analista.
 - **El prompt no es el candado.** El prompt explica que la aprobación es el botón, pero quien lo hace cumplir es el servidor (Paso 14): aunque el modelo se equivocara, `contratos_confirmar_campo` no se ejecuta sin Aprobar.
 - **Para cambiar el comportamiento** se edita `agente/prompt.md` y se sube su versión. Las pruebas avisan si queda una herramienta sin nombrar o un número escrito a mano. Las evaluaciones (Paso 18) dirán si el cambio mejoró o empeoró las respuestas.
+
+*Paso 13 · El bucle de un turno:*
+
+```
+mensaje de la analista
+  → modelo (prompt + historial + aviso de la fecha, la primera vez)
+  → ¿pidió herramientas? sí → se ejecutan en orden → resultados juntos → modelo otra vez
+                         no → respuesta a la analista (fin del turno)
+```
+
+- **Topes:** 25 vueltas por turno y 400.000 tokens por sesión (configurables). Al llegar, el código escribe el aviso; el modelo no decide cuándo parar.
+- **Nada cierra la sesión:** el error de una herramienta vuelve al modelo como dato; el error del modelo se le muestra a la analista en español.
+- **Confirmación:** por ahora `contratos_confirmar_campo` nunca se ejecuta desde el ciclo; queda pendiente. El Paso 14 agrega el botón Aprobar.
+- **El historial solo crece** y el razonamiento del modelo se reenvía idéntico (D57); la fecha se guarda en él una sola vez.
 
 ## B8 · Seguridad y guardarraíles
 **Se alimenta de:** Pasos 3, 15 y 19.
@@ -598,7 +628,16 @@ uv run python scripts/regenerar_html.py  # tras editar un .md de documentación
 uv run python scripts/validar_datos.py   # revisa datos/ y config/reglas.yaml: errores y sugerencias
 ```
 
-Variables (copiar `.env.example` como `.env`): `ANTHROPIC_API_KEY` (opcional; sin ella el núcleo funciona), `LLM_MODELO` (por defecto `claude-haiku-5-5`) y `LLM_ESFUERZO` (`low`, `medium`, `high`, `xhigh` o `max`; vacío = el del proveedor). Con la clave, `uv run python scripts/probar_modelo.py` hace una llamada real de prueba (gasta muy poco).
+Variables (copiar `.env.example` como `.env`): `ANTHROPIC_API_KEY` (opcional; sin ella el núcleo funciona), `LLM_MODELO` (por defecto `claude-haiku-5-5`), `LLM_ESFUERZO` (`low`, `medium`, `high`, `xhigh` o `max`; vacío = el del proveedor), `LLM_TOPE_ITERACIONES` (por defecto 25) y `LLM_TOPE_TOKENS_SESION` (por defecto 400000). Con la clave, `uv run python scripts/probar_modelo.py` hace una llamada real de prueba (gasta muy poco).
+
+*Paso 13 · El chat en la terminal (modelo real, gasta dinero):*
+
+```powershell
+uv run python scripts/chat.py                                      # hoy = la fecha del equipo, trabaja en out/
+uv run python scripts/chat.py --hoy 2026-09-03 --salida out/prueba # fecha fija, carpeta aparte
+```
+
+Escriba «salir» para terminar. Cada turno muestra las herramientas llamadas en orden, la respuesta y el costo.
 
 *Paso 10 · La demo sin modelo:*
 
@@ -628,14 +667,14 @@ _por completar_
 
 | Historia | Pasos | Estado | Qué falta para producción |
 |---|---|---|---|
-| HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados. Paso 12: el prompt le pide al agente buscar el mensaje por el cliente y preguntar si hay más de uno | Comprobar con el ciclo (Paso 13) y las evaluaciones (Paso 18) que de verdad lo encuentra. |
+| HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados. Paso 12: el prompt le pide al agente buscar el mensaje por el cliente y preguntar si hay más de uno. Paso 13: el ciclo ya ejecuta la herramienta cuando el modelo la pide | Comprobar con el chat real y las evaluaciones (Paso 18) que de verdad lo encuentra. |
 | HU-2 Extraer los datos | 5, 6 | ✅ Paso 6: `contratos_extraer` extrae los campos con confianza y método, maneja otrosíes y contratos marco, y guarda en `out/extracciones/` | Contratos en PDF (F4). Probar con contratos reales para ampliar los patrones (ciudades, formas de escribir fechas y cláusulas). |
 | HU-3 Validar y clasificar | 7 | ✅ Paso 7: `contratos_validar` clasifica con RN1 a RN5, busca primero por número y luego por NIT, devuelve los campos en revisión con su motivo, las diferencias y los avisos (RN9, RN10) | Ajustar el umbral de similitud con contratos reales. Con el tiempo, guardar en el maestro el objeto completo de los contratos viejos, para que la similitud también los reconozca. |
 | HU-4 Confirmar los campos dudosos | 8, 14 | 🟨 Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior | El botón Aprobar en el servidor (Paso 14): hasta entonces la herramienta solo la llama el código. Quién confirmó será el usuario de la sesión, no "analista". |
 | HU-5 Registrar y archivar | 8 | ✅ Paso 8: `contratos_registrar` inserta, actualiza o solo marca; archiva el documento; deja historial y procesados; no duplica | Escribir en el SharePoint real en lugar de la copia (sección 14 del plan). |
 | HU-6 Alertar | 9 | ✅ Paso 9: `contratos_alertas` escribe `out/alertas.md` con 5 secciones (vencen, pólizas pendientes, registrados desde el corte, vencidos, sin comercial), con `hoy` inyectable y prueba *golden* | Que la gerencia confirme el umbral de 60 días (pregunta 18.3, n.º 5). Enviar el reporte por correo cada semana (C4). |
-| HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas. Paso 12: el prompt le indica al agente usarla para las preguntas sobre el maestro | Comprobar con el ciclo (Paso 13) y las evaluaciones (Paso 18) que traduce bien la pregunta a los filtros. |
-| HU-8 Manejo de errores | 3, 11, 13 | 🟨 Paso 3: ninguna herramienta lanza excepciones y los errores son claros. Paso 11: cada error del modelo llega en español y dice si conviene reintentar | Que el ciclo (13) atrape esos errores sin cerrar la sesión y se los muestre a la analista. |
+| HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas. Paso 12: el prompt le indica al agente usarla para las preguntas sobre el maestro | Comprobar con el chat real y las evaluaciones (Paso 18) que traduce bien la pregunta a los filtros. |
+| HU-8 Manejo de errores | 3, 11, 13 | ✅ Paso 3: ninguna herramienta lanza excepciones y los errores son claros. Paso 11: cada error del modelo llega en español y dice si conviene reintentar. Paso 13: el ciclo devuelve al modelo el error de una herramienta y le muestra a la analista el del modelo, sin cerrar la sesión; topes por turno y por sesión | Mostrar esos avisos en la web (Paso 17) y medir con las evaluaciones (Paso 18) que el agente sigue con el lote tras un error. |
 | HU-9 Trazabilidad | 3, 8 | ✅ Paso 3: `out/log.jsonl` sin datos personales. Paso 8: `historial.jsonl` con cada cambio y las confirmaciones guardadas en la extracción | Conservar el historial fuera del contenedor (Paso 20). |
 
 ## B15 · Decisiones y trade-offs
@@ -705,6 +744,13 @@ _por completar_
 | D66 | La **fecha de hoy no va en el prompt**; la entrega el ciclo (aprobado). | Ponerla en el prompt de cada sesión. | Un prompt que cambia cada día no aprovecha la caché. | 12 |
 | D67 | Una **frase fija** para lo que está fuera de tema, guardada como constante (aprobado). | Que el modelo redacte la negativa. | Se puede verificar en las evaluaciones y no se presta a conversaciones fuera del alcance. | 12 |
 | D68 | El agente trata a la analista de **usted** (aprobado). | Tutear. | Es como hablan ya los mensajes de error del programa. | 12 |
+| D69 | Topes configurables: **25 vueltas por turno** y **400.000 tokens por sesión** (contando todos, también los de caché); el aviso del tope lo escribe el código (aprobado). | Sin tope de tokens, o que el modelo redacte el aviso. | Un bucle sin fin o una sesión muy larga no pueden gastar sin control, y el aviso siempre dice lo mismo. | 13 |
+| D70 | La fecha de hoy va como **aviso del sistema dentro de la conversación**, una sola vez (aprobado). | Ponerla en el prompt o repetirla en cada mensaje. | El prompt no cambia y la caché sirve; repetirla gastaría tokens sin aportar. | 13 |
+| D71 | Hasta el Paso 14, `contratos_confirmar_campo` **no se ejecuta** desde el ciclo: queda pendiente de aprobación (aprobado). | Ejecutarla cuando el modelo la pide. | Lo dudoso no se registra sin la persona (principio 3); ejecutarla sería aprobar por el modelo. | 13 |
+| D72 | **Ningún error cierra la sesión**: el de una herramienta vuelve al modelo, el del modelo se muestra a la analista (aprobado). | Terminar la conversación ante un error. | Un mensaje malo no tumba el lote (principio 8) y la analista puede reintentar. | 13 |
+| D73 | Cada llamada al modelo deja una línea en el log **solo con números y nombres técnicos** (aprobado). | Guardar los mensajes enviados. | Sirve para medir costos y comparar versiones del prompt sin guardar datos de contratos. | 13 |
+| D74 | La frase de cada herramienta se lee del log con una función común (`ultimo_resumen`), que usan la demo y el ciclo (aprobado). | Que cada uno la calcule a su manera. | El chat, la demo y el log dicen exactamente lo mismo. | 13 |
+| D75 | Si el modelo pide varias herramientas, se ejecutan **una tras otra, en el orden pedido**, y los resultados vuelven **juntos** en un mensaje (aprobado). | Ejecutarlas en paralelo. | Varias escriben el mismo maestro; en orden, el resultado es predecible. La API exige los resultados juntos. | 13 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -736,6 +782,8 @@ _por completar_
 - *(Paso 11)* La clave va solo en `.env`. Si falta, el agente no arranca y lo dice; la demo sigue funcionando sin ella.
 - *(Paso 12)* Las instrucciones se escriben en español, igual que la conversación con la analista.
 - *(Paso 12)* El glosario de pólizas del conocimiento es una explicación general para la analista; si el área jurídica usa otras definiciones, se ajusta `knowledge/registro-contratos.md`.
+- *(Paso 13)* La fecha de hoy de una sesión no cambia mientras dure, aunque pase la medianoche.
+- *(Paso 13)* El costo que muestra el chat usa la tarifa pública del modelo; para un modelo sin tarifa conocida dice "tarifa desconocida".
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
@@ -760,6 +808,7 @@ _por completar_
 | 10 | Claude Code | `demostracion.py`, `scripts/demo.py`, archivos esperados de la demo, pruebas *golden* y el paso del CI. | Un import a una constante que no existía (la raíz del proyecto está en `config.py`). Espacios de más al final de la tabla de la terminal. |
 | 11 | Claude Code | Consulta de la documentación actual del SDK, adaptador, modelo falso, pruebas con una API falsa y `probar_modelo.py`. | Aceptar que el SDK busque la clave por su cuenta (variable de entorno o inicio de sesión): la regla del proyecto es que la clave vive solo en `.env`. Una prueba que mandaba un prompt y luego esperaba que no se hubiera enviado. Leer el id de la solicitud sin protección: solo existe en respuestas que vienen de la red. |
 | 12 | Claude Code | Redacción del prompt y del conocimiento a partir del plan, armado de las instrucciones con los valores de `reglas.yaml` y pruebas de coherencia. | Escribir los umbrales y los días de alerta a mano en el conocimiento: se quedarían viejos al cambiar `reglas.yaml`. Una prueba de saltos de línea de Windows que no probaba nada, porque `write_text` ya los convierte por su cuenta; ahora escribe los bytes exactos. |
+| 13 | Claude Code | Sesión, ciclo con topes, aviso de la fecha, línea del log por llamada al modelo, `scripts/chat.py` y pruebas con el modelo falso. | Un guion en "–" para "no ejecutada": el estilo lo rechaza por confundirse con un guion normal; se usó "○". Pruebas del chat que habrían escrito en el `out/` real del proyecto; ahora usan una copia temporal. Una prueba que esperaba "6 mensajes" cuando la frase real del log dice "6 pendientes". |
 
 ---
 

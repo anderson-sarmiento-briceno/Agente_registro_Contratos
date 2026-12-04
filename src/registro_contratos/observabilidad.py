@@ -3,6 +3,8 @@
 Cada llamada a una herramienta deja una línea en out/log.jsonl (RN7):
     {"evento": "llamada_herramienta", "herramienta": ..., "sesion_id": ..., "mensaje_id": ...,
      "ok": ..., "resumen": ..., "ts": "2026-09-03T14:05:00Z"}
+Desde el Paso 13, cada llamada al modelo también (solo modelo, tokens y motivo de fin):
+    {"evento": "llamada_modelo", "modelo": ..., "tokens_entrada": ..., ...}
 
 Por qué structlog: arma cada línea con una cadena de "procesadores" (agregar la hora,
 enmascarar datos personales, convertir a JSON). Así ningún texto llega al archivo sin
@@ -12,6 +14,7 @@ Datos personales: el log NO debe guardar nombres de personas (por ejemplo, los
 representantes legales) ni correos completos. Antes de escribir se reemplazan.
 """
 
+import json
 import re
 import sys
 from collections.abc import Iterable
@@ -78,6 +81,72 @@ def registrar_llamada(
     hacer fallar la herramienta que se estaba registrando."""
     if len(resumen) > LARGO_MAXIMO_RESUMEN:
         resumen = resumen[: LARGO_MAXIMO_RESUMEN - 1] + "…"
+    _escribir(
+        ruta_log,
+        "llamada_herramienta",
+        nombres_sensibles,
+        herramienta=herramienta,
+        sesion_id=sesion_id,
+        mensaje_id=mensaje_id,
+        ok=ok,
+        resumen=resumen,
+    )
+
+
+def registrar_llamada_modelo(
+    ruta_log: Path,
+    *,
+    sesion_id: str | None,
+    modelo: str,
+    instrucciones: str,
+    motivo_fin: str,
+    entrada: int,
+    salida: int,
+    cache_leida: int,
+    cache_escrita: int,
+) -> None:
+    """Agrega una línea a out/log.jsonl con una llamada al modelo (D73, Paso 13).
+
+    Solo números y nombres técnicos: NUNCA el texto de la conversación (podría traer datos
+    del contrato). Sirve para controlar el costo (Paso 19) y para saber con qué versión de
+    las instrucciones ("prompt v1 · conocimiento v1 · reglas v1") pasó cada cosa."""
+    _escribir(
+        ruta_log,
+        "llamada_modelo",
+        (),
+        sesion_id=sesion_id,
+        modelo=modelo,
+        instrucciones=instrucciones,
+        motivo_fin=motivo_fin,
+        tokens_entrada=entrada,
+        tokens_salida=salida,
+        tokens_cache_leida=cache_leida,
+        tokens_cache_escrita=cache_escrita,
+    )
+
+
+def ultimo_resumen(ruta_log: Path, herramienta: str) -> str | None:
+    """El resumen de la última línea del log, si es de esa herramienta (D74).
+
+    Es la frase segura que escribió la herramienta (sin valores del contrato ni nombres):
+    la demo y el chat la muestran tal cual, así se ve lo mismo que queda registrado.
+    None si el log no existe o la última línea es de otra cosa."""
+    try:
+        lineas = ruta_log.read_text(encoding="utf-8").splitlines()
+        ultima = json.loads(lineas[-1])
+    except (OSError, IndexError, json.JSONDecodeError):
+        return None
+    if not isinstance(ultima, dict) or ultima.get("herramienta") != herramienta:
+        return None
+    resumen = ultima.get("resumen")
+    return resumen if isinstance(resumen, str) else None
+
+
+def _escribir(
+    ruta_log: Path, evento: str, nombres_sensibles: Iterable[str], **campos: object
+) -> None:
+    """Escribe una línea en el log. Nunca lanza excepciones: si el log no se puede escribir
+    (disco lleno, permisos), avisa por la consola de errores y el programa sigue."""
     try:
         ruta_log.parent.mkdir(parents=True, exist_ok=True)
         # newline="\n": cada línea termina igual en Windows y en Linux.
@@ -87,13 +156,6 @@ def registrar_llamada(
                 processors=_procesadores(nombres_sensibles),
                 context={},
             )
-            logger.info(
-                "llamada_herramienta",
-                herramienta=herramienta,
-                sesion_id=sesion_id,
-                mensaje_id=mensaje_id,
-                ok=ok,
-                resumen=resumen,
-            )
+            logger.info(evento, **campos)
     except OSError as error:
         sys.stderr.write(f"aviso: no se pudo escribir el log {ruta_log.name}: {error.strerror}\n")

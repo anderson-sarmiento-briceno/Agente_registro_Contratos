@@ -20,7 +20,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Rol = Literal["usuario", "asistente"]
+# "sistema" es un mensaje del operador (nuestro programa) DENTRO de la conversación, por
+# ejemplo la fecha de hoy de la sesión (D70). El modelo lo trata como instrucción del
+# operador, no como algo que escribió la analista, y ella no puede falsificarlo.
+Rol = Literal["usuario", "asistente", "sistema"]
 
 # Por qué terminó de responder el modelo, en nuestras palabras:
 # - fin: terminó su turno (respondió a la persona).
@@ -90,6 +93,12 @@ class Mensaje(_Inmutable):
     def del_usuario(cls, texto: str) -> "Mensaje":
         """Atajo: lo que escribe la persona. Mensaje.del_usuario("Procesa el buzón")."""
         return cls(rol="usuario", bloques=[Texto(texto=texto)])
+
+    @classmethod
+    def del_sistema(cls, texto: str) -> "Mensaje":
+        """Atajo: un aviso del programa en medio de la conversación (D70). La API exige que
+        vaya después de un mensaje del usuario, nunca de primero."""
+        return cls(rol="sistema", bloques=[Texto(texto=texto)])
 
     @classmethod
     def con_resultados(cls, resultados: list[ResultadoHerramienta]) -> "Mensaje":

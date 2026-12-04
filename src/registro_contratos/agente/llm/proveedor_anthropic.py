@@ -21,6 +21,7 @@ from anthropic.types import (
     MessageParam,
     OutputConfigParam,
     StopReason,
+    SystemMessageParam,
     TextBlock,
     ToolParam,
     ToolUseBlock,
@@ -146,11 +147,18 @@ def herramientas_para_api(herramientas: Sequence[DefinicionHerramienta]) -> list
 
 def mensajes_para_api(mensajes: Sequence[Mensaje]) -> list[MessageParam]:
     """La conversación en el formato de la API. Los roles cambian de nombre
-    (usuario → user, asistente → assistant) y cada bloque se traduce uno a uno."""
+    (usuario → user, asistente → assistant, sistema → system) y cada bloque se traduce."""
     return [_mensaje_para_api(mensaje) for mensaje in mensajes]
 
 
 def _mensaje_para_api(mensaje: Mensaje) -> MessageParam:
+    if mensaje.rol == "sistema":
+        # Un mensaje del operador a mitad de la conversación (D70): solo lleva texto.
+        sistema: SystemMessageParam = {
+            "role": "system",
+            "content": "\n".join(b.texto for b in mensaje.bloques if isinstance(b, Texto)),
+        }
+        return sistema
     traducidos = (_bloque_para_api(bloque) for bloque in mensaje.bloques)
     contenido = [bloque for bloque in traducidos if bloque is not None]
     if mensaje.rol == "usuario":

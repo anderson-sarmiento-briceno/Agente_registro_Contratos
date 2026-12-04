@@ -26,27 +26,15 @@ from pydantic import ValidationError
 import registro_contratos.herramientas.contratos  # noqa: F401  (registra las herramientas)
 from registro_contratos.agente.instrucciones import InstruccionesInvalidas, cargar_instrucciones
 from registro_contratos.agente.llm.adaptador import AdaptadorLLM, definiciones_de
+from registro_contratos.agente.llm.costos import costo_aproximado
 from registro_contratos.agente.llm.proveedor_anthropic import ProveedorAnthropic
-from registro_contratos.agente.llm.tipos import ErrorLLM, Mensaje, Respuesta, Uso
+from registro_contratos.agente.llm.tipos import ErrorLLM, Mensaje, Respuesta
 from registro_contratos.config import Configuracion
 from registro_contratos.dominio.reglas import ReglasInvalidas
 from registro_contratos.dominio.validacion import describir_error_validacion
 from registro_contratos.herramientas.base import REGISTRO
 
 PREGUNTA_POR_DEFECTO = "¿Qué mensajes hay pendientes en el buzón de contratos?"
-
-# Precio en dólares por millón de tokens (entrada, salida), del modelo por defecto.
-# La caché se cobra aparte: leer cuesta 0,1 veces la entrada; escribir, 1,25 veces.
-PRECIOS_POR_MILLON: dict[str, tuple[float, float]] = {"claude-haiku-5-5": (0.10, 0.50)}
-
-
-def costo_aproximado(modelo: str, uso: Uso) -> float | None:
-    """Costo en dólares de una llamada, o None si no se conoce la tarifa del modelo."""
-    if modelo not in PRECIOS_POR_MILLON:
-        return None
-    entrada, salida = PRECIOS_POR_MILLON[modelo]
-    tokens_entrada = uso.entrada + 0.1 * uso.cache_leida + 1.25 * uso.cache_escrita
-    return (tokens_entrada * entrada + uso.salida * salida) / 1_000_000
 
 
 def _imprimir_respuesta(respuesta: Respuesta, modelo: str) -> None:

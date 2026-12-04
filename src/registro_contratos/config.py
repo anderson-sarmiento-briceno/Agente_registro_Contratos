@@ -5,9 +5,10 @@ algo está mal escrito, en vez de fallar más tarde en medio de un proceso.
 """
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
+from pydantic_core import PydanticUseDefault
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Raíz del proyecto: este archivo está en src/registro_contratos/config.py,
@@ -41,6 +42,13 @@ class Configuracion(BaseSettings):
     # Vacío = el esfuerzo por defecto del proveedor (en claude-haiku-5-5 es "medium").
     # Un valor mal escrito (por ejemplo "alto") da un error claro al arrancar.
     llm_esfuerzo: Esfuerzo | None = None
+    # Topes del ciclo del agente (D69, CA1 del plan). Si se alcanza uno, el agente se
+    # detiene y el código explica qué alcanzó a hacer.
+    # - Llamadas al modelo en UN turno (procesar el buzón completo pide varias por mensaje).
+    llm_tope_iteraciones: Annotated[int, Field(ge=1, le=200)] = 25
+    # - Tokens de TODA la sesión, contando entrada, salida y caché. Es una primera
+    #   estimación: se ajusta con las pruebas reales y en el Paso 19 se suman topes en dólares.
+    llm_tope_tokens_sesion: Annotated[int, Field(ge=1_000)] = 400_000
 
     @field_validator("anthropic_api_key", "llm_esfuerzo", mode="before")
     @classmethod
@@ -56,6 +64,15 @@ class Configuracion(BaseSettings):
         """`LLM_MODELO=` vacío usa el modelo por defecto en vez de quedar en blanco."""
         if isinstance(valor, str) and not valor.strip():
             return MODELO_POR_DEFECTO
+        return valor
+
+    @field_validator("llm_tope_iteraciones", "llm_tope_tokens_sesion", mode="before")
+    @classmethod
+    def _tope_vacio_es_por_defecto(cls, valor: object) -> object:
+        """`LLM_TOPE_ITERACIONES=` vacío usa el valor por defecto (25), en vez de fallar
+        porque "" no es un número. PydanticUseDefault le dice eso a Pydantic."""
+        if isinstance(valor, str) and not valor.strip():
+            raise PydanticUseDefault
         return valor
 
     @property

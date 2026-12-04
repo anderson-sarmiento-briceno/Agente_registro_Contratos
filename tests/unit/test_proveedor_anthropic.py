@@ -180,6 +180,15 @@ def test_el_historial_se_reenvia_exactamente_como_llego() -> None:
     }
 
 
+def test_un_mensaje_de_sistema_va_con_el_rol_system() -> None:
+    """La fecha de la sesión (D70) viaja como mensaje del operador, no como del usuario."""
+    mensajes = [Mensaje.del_usuario("hola"), Mensaje.del_sistema("Fecha de hoy: 2026-09-03.")]
+    assert mensajes_para_api(mensajes)[1] == {
+        "role": "system",
+        "content": "Fecha de hoy: 2026-09-03.",
+    }
+
+
 def test_los_bloques_opacos_de_otro_proveedor_no_se_envian() -> None:
     mensaje = Mensaje(
         rol="asistente",

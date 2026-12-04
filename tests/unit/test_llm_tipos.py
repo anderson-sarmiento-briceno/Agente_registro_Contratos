@@ -111,6 +111,25 @@ def test_esfuerzo_mal_escrito_se_rechaza_al_arrancar() -> None:
         Configuracion(_env_file=None, llm_esfuerzo="alto")
 
 
+# --- Configuración: topes del ciclo (D69) --------------------------------------------
+def test_topes_por_defecto_y_vacios() -> None:
+    config = Configuracion(_env_file=None, llm_tope_iteraciones="", llm_tope_tokens_sesion="")
+    assert (config.llm_tope_iteraciones, config.llm_tope_tokens_sesion) == (25, 400_000)
+
+
+def test_topes_configurados() -> None:
+    config = Configuracion(_env_file=None, llm_tope_iteraciones="10", llm_tope_tokens_sesion=5000)
+    assert (config.llm_tope_iteraciones, config.llm_tope_tokens_sesion) == (10, 5000)
+
+
+@pytest.mark.parametrize(("iteraciones", "tokens"), [("0", 5000), ("mucho", 5000), ("10", 10)])
+def test_un_tope_no_valido_se_rechaza_al_arrancar(iteraciones: str, tokens: int) -> None:
+    with pytest.raises(ValidationError):
+        Configuracion(
+            _env_file=None, llm_tope_iteraciones=iteraciones, llm_tope_tokens_sesion=tokens
+        )
+
+
 # --- Definiciones de herramientas ----------------------------------------------------
 def test_definiciones_de_las_siete_herramientas_en_orden_fijo() -> None:
     definiciones = definiciones_de(REGISTRO)

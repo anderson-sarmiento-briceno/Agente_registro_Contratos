@@ -15,7 +15,6 @@ Lo usan scripts/demo.py (que lo muestra en la terminal) y las pruebas (que compa
 resultado con lo guardado en tests/golden/demo/). Así la secuencia está escrita una vez.
 """
 
-import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
@@ -25,6 +24,7 @@ import registro_contratos.herramientas.contratos  # noqa: F401  (registra las he
 from registro_contratos.config import RAIZ_PROYECTO
 from registro_contratos.herramientas.base import REGISTRO, Json
 from registro_contratos.herramientas.contexto import Contexto
+from registro_contratos.observabilidad import ultimo_resumen
 
 HOY_DE_LA_DEMO = date(2026, 9, 3)  # la fecha de los datos de ejemplo (RN8)
 
@@ -178,20 +178,11 @@ def _llamar(ctx: Contexto, nombre: str, argumentos: Mapping[str, object]) -> Lla
         herramienta=nombre,
         argumentos=argumentos,
         ok=respuesta.ok,
-        resumen=_ultimo_resumen(ctx) or respuesta.error or "ok",
+        # La frase segura que dejó la herramienta en el log (D55, D74). Si el log no se
+        # pudo leer, se muestra el error o "ok".
+        resumen=ultimo_resumen(ctx.ruta_log, nombre) or respuesta.error or "ok",
         data=respuesta.data,
     )
-
-
-def _ultimo_resumen(ctx: Contexto) -> str | None:
-    """El resumen de la última línea de out/log.jsonl: la frase segura que escribió la
-    herramienta. Si el log no se pudo leer, None (se muestra el error o "ok")."""
-    try:
-        lineas = ctx.ruta_log.read_text(encoding="utf-8").splitlines()
-        resumen = json.loads(lineas[-1]).get("resumen")
-    except (OSError, IndexError, ValueError, AttributeError):
-        return None
-    return resumen if isinstance(resumen, str) else None
 
 
 def _lista(data: Json, clave: str) -> list[dict[str, object]]:

@@ -7,6 +7,7 @@ from types import ModuleType
 import pytest
 
 from registro_contratos.agente.instrucciones import cargar_instrucciones
+from registro_contratos.agente.llm.costos import costo_aproximado, texto_costo
 from registro_contratos.agente.llm.falso import ModeloFalso, pide, responde
 from registro_contratos.agente.llm.tipos import ErrorLLM, Uso
 from registro_contratos.config import RAIZ_PROYECTO
@@ -55,8 +56,10 @@ def test_un_error_del_modelo_se_explica_y_termina_con_codigo_1(
     assert "No se pudo hablar con el modelo: La clave no es válida." in capsys.readouterr().out
 
 
-def test_costo_aproximado(script: ModuleType) -> None:
+def test_costo_aproximado() -> None:
     uso = Uso(entrada=1_000_000, salida=1_000_000, cache_leida=1_000_000)
     # 0,10 (entrada) + 0,50 (salida) + 0,01 (caché leída a 0,1 veces la entrada)
-    assert script.costo_aproximado("claude-haiku-5-5", uso) == pytest.approx(0.61)
-    assert script.costo_aproximado("otro-modelo", uso) is None
+    assert costo_aproximado("claude-haiku-5-5", uso) == pytest.approx(0.61)
+    assert costo_aproximado("otro-modelo", uso) is None
+    assert texto_costo("claude-haiku-5-5", Uso(cache_escrita=8534)) == "≈ US$0.00107"
+    assert texto_costo("otro-modelo", uso) == "tarifa desconocida"
