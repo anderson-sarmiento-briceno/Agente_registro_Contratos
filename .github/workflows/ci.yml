@@ -1,6 +1,7 @@
 # Integración continua: en cada push y pull request revisa estilo, tipos y pruebas.
-# Si cualquiera falla, el CI queda en rojo. Desde el Paso 10 también corre demo.py;
-# más adelante se suma el build de Docker (Paso 20).
+# Si cualquiera falla, el CI queda en rojo. Desde el Paso 10 también corre demo.py; desde
+# el Paso 17, las pruebas del JavaScript de la página; más adelante, el build de Docker
+# (Paso 20).
 name: CI
 
 on:
@@ -33,3 +34,11 @@ jobs:
 
       - name: Demostración sin modelo (los 6 mensajes de punta a punta, sin clave)
         run: uv run python scripts/demo.py
+
+      - name: Instalar Node (solo para probar el JavaScript de la página)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Pruebas del JavaScript (web/markdown.js)
+        run: node --test "tests/js/*.test.mjs"

@@ -31,7 +31,7 @@
 | 14 | Confirmación humana en el servidor | F2 | ✅ |
 | 15 | Guardarraíles | F2 | ✅ |
 | 16 | API | F2 | ✅ |
-| 17 | Front de chat | F2 | ⬜ |
+| 17 | Front de chat | F2 | ✅ |
 | 18 | Evaluaciones del agente | F3 | ⬜ |
 | 19 | Seguridad y control de costos | F3 | ⬜ |
 | 20 | Contenedor y despliegue | F3 | ⬜ |
@@ -365,8 +365,30 @@
 ### Paso 17 · Front de chat
 **Objetivo:** que la analista trabaje desde el navegador.
 **Hecho cuando:** `web/` muestra el historial, el indicador de "pensando", **cada llamada a herramienta** (nombre, argumentos y resultado resumido) y **resalta** las confirmaciones pendientes con los botones Aprobar y Rechazar. Sin scripts en línea ni `innerHTML`, con encabezados de seguridad. Probado de punta a punta con el ejemplo de la sección 19 del plan.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* la analista ya trabaja desde el navegador. Escribe, ve cada herramienta que llamó el agente y aprueba o rechaza lo dudoso con botones.
+- **La página** (`web/index.html`, `web/estilos.css`, `web/app.js`), en `http://127.0.0.1:8000`:
+  - cada turno muestra una **tabla de herramientas** en orden (número, ✓ ✗ ⏸ ⊘ ⊗ ○, nombre, argumentos y frase del log), y ⚠ si el resultado trae algo que parece una orden;
+  - las **tarjetas abiertas** quedan resaltadas en amarillo abajo, con **Aprobar** y **Rechazar**. Por ejemplo: «Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); antes «2027-07-31».»;
+  - «El agente está trabajando… 12 s» mientras espera, con la caja de texto y los botones bloqueados;
+  - los avisos de los guardarraíles salen en amarillo y los errores de la API en rojo, con su texto en español;
+  - arriba están «Nueva conversación» y «Descargar alertas» (el reporte de esa conversación); abajo, los tokens y el costo;
+  - si se recarga la página, la conversación vuelve a aparecer (se guarda por pestaña).
+- **Las respuestas en Markdown** (`web/markdown.js`): las tablas, negritas y listas del agente se ven ordenadas. Los elementos se arman uno por uno y el texto siempre se pone como texto. Un `<script>` que viniera de un correo se ve como letras y no se ejecuta. Los enlaces no se vuelven clicables.
+- **Seguridad:** la página no tiene código escrito dentro (todo está en archivos aparte). El servidor manda una política (CSP) que bloquea cualquier script que no sea suyo e impide meter la página dentro de otra. Las respuestas de la API no se guardan en el navegador.
+- **`API_HOY`** fija la fecha de las conversaciones web, como `--hoy` en la terminal. Sirve para repetir el ejemplo del plan con 2026-09-03.
+- **Servidor de demostración** (`scripts/servidor_demo.py`): la misma página con un modelo de mentira que sigue el guion de la sección 19, sin clave y sin gastar. Una franja amarilla lo avisa. Las herramientas son las reales y escriben en `out/demo-web/`.
+- **Pruebas sin gastar:**
+  - con Node, 11 pruebas del Markdown, incluido que el HTML de una respuesta no se ejecuta;
+  - con pytest, la página y sus encabezados, que no haya código en línea ni `innerHTML`, `API_HOY`, y el guion de la demostración de punta a punta, que deja el maestro **idéntico** al de la demo;
+  - en total, 570 pruebas de Python más las 11 de JavaScript. El CI corre las dos.
+- **Prueba en un navegador real** (Edge sin ventana, con el servidor de demostración): el ejemplo de la sección 19 completo.
+  - 18 herramientas en el primer turno y 4 tarjetas;
+  - 4 clics en Aprobar, y msg-006 queda registrado;
+  - al recargar, se ven de nuevo las 12 entradas;
+  - el navegador no reportó ningún error ni ningún bloqueo de la CSP.
+  - Ajustes que salieron de esa prueba: no mostrar «≈ US$0» cuando no se conoce la tarifa del modelo, y no mostrar «0 tokens» en los botones que no llaman al modelo.
 
 ## Fase F3 · Despliegue y operación
 
@@ -501,6 +523,18 @@ JSON: reply · tool_calls (en orden) · confirmations · warnings · usage
 
 `GET /api/reportes/alertas` va directo al dominio, sin pasar por el modelo.
 
+*Paso 17:* la **página** la sirve el mismo servidor y solo habla con la API:
+
+```
+navegador
+  GET /              → web/index.html (estructura)
+  GET /web/app.js    → pide a la API y pinta: mensajes, tabla de herramientas, tarjetas
+  GET /web/markdown.js → convierte la respuesta del agente en elementos, sin innerHTML
+  fetch /api/...     → lo del Paso 16
+```
+
+El prompt, el conocimiento y la ejecución siguen en el servidor: la página no sabe de contratos ni tiene la clave.
+
 ## B3 · Núcleo determinista: buzón, clasificación, registro y alertas
 **Se alimenta de:** Pasos 4, 5, 7, 8 y 9.
 **Objetivo:** explicar cómo se lee el buzón, cómo se aplican RN1–RN11, cómo se escribe el maestro sin corromperlo y cómo se arman las alertas.
@@ -628,7 +662,7 @@ Ejemplo, el contrato marco de `msg-006`:
 | requiere póliza | sí | 0.7 | solo para órdenes de más de COP 100 millones |
 
 ## B5 · Calidad y pruebas
-**Se alimenta de:** Pasos 10 y 18.
+**Se alimenta de:** Pasos 10, 17 y 18.
 **Objetivo:** qué se prueba, cómo correrlo y qué dicen las evaluaciones.
 
 *Paso 10:* `uv run pytest` corre 406 pruebas en unos 5 segundos, sin clave y sin red.
@@ -640,7 +674,8 @@ Ejemplo, el contrato marco de `msg-006`:
 | *Golden* de la demo | `tests/golden/test_demo.py` | El buzón completo sin modelo: el maestro final, el historial, `procesados.json`, `alertas.md` y los documentos archivados deben ser **idénticos** a los de `tests/golden/demo/`. También el orden de las herramientas. |
 
 - **Si un cambio a propósito modifica el resultado:** se corre `uv run python scripts/demo.py`, se revisa `out/demo/` a mano y solo entonces se copian los archivos nuevos a `tests/golden/demo/`.
-- **En el CI** corren ruff, mypy, pytest, `validar_datos.py` y `demo.py`. Si cualquiera falla, el CI queda en rojo.
+- **En el CI** corren ruff, mypy, pytest, `validar_datos.py` y `demo.py`. Desde el Paso 17, también `node --test` para el JavaScript de la página. Si cualquiera falla, el CI queda en rojo.
+- *(Paso 17)* La página tiene dos tipos de prueba sin navegador: con Node, `tests/js/markdown.test.mjs` (el Markdown, con un `document` de mentira que falla si alguien usa `innerHTML`); con pytest, `tests/unit/test_web.py` (encabezados, archivos, nada de código en línea) y `tests/unit/test_servidor_demo.py` (el guion de la sección 19 por la API deja el maestro **idéntico** al *golden* de la demo).
 - **Las evaluaciones con el modelo real** llegan en el Paso 18.
 
 ## B6 · Elección del modelo y costo
@@ -703,7 +738,7 @@ analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de
 - **Los avisos los escribe el código** como mensajes de sistema: la analista no puede imitarlos escribiendo en el chat.
 
 ## B8 · Seguridad y guardarraíles
-**Se alimenta de:** Pasos 3, 14, 15 y 19.
+**Se alimenta de:** Pasos 3, 14, 15, 16, 17 y 19.
 **Objetivo:** cómo se protege la clave, los datos personales, la demo abierta y el contenido externo.
 
 *Pasos 1 a 3:*
@@ -732,6 +767,13 @@ analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de
 - **Errores sin detalles técnicos:** un error inesperado da 500 con un mensaje general; el detalle queda solo en la consola del servidor.
 - **Telemetría apagada:** FastAPI trae OpenTelemetry encendido, que toma el cuerpo de cada pedido. No envía nada si no se configura un destino, pero se apaga para que ningún dato salga del servidor sin decidirlo.
 
+*Paso 17 · La página:*
+- **Nada de HTML armado como texto:** la respuesta del agente y las tarjetas se ponen siempre como texto (`textContent`) o con `markdown.js`, que crea cada elemento. Una prueba revisa que el JavaScript no use `innerHTML`, `eval` ni `document.write`.
+- **CSP estricta:** solo se ejecutan los scripts del propio servidor; nada escrito dentro de la página, nada de otros sitios. La página no se puede meter dentro de otra, así nadie puede hacer que la analista pulse Aprobar sin saberlo. `/docs` tiene su propia política, más abierta, porque usa un CDN.
+- **Otros encabezados:** `nosniff` (el navegador no adivina el tipo de un archivo), `no-referrer` y `X-Frame-Options: DENY`. Las respuestas de la API llevan `no-store`, para que los datos de contratos no queden guardados en el navegador.
+- **Enlaces no clicables** en las respuestas: un correo podría colar un enlace falso.
+- **La fecha no la pone el navegador:** `API_HOY` es del servidor.
+
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
 **Objetivo:** una página con el canal único, la obligación del comercial, el acuse automático, las excepciones y el escalamiento, el cierre del gap de junio a agosto y el indicador mensual. Incluye quién es el dueño del maestro.
@@ -743,7 +785,7 @@ _por completar_
 _por completar_
 
 ## B11 · Operación y despliegue (README)
-**Se alimenta de:** Pasos 1, 10, 13, 16 y 20.
+**Se alimenta de:** Pasos 1, 10, 13, 16, 17 y 20.
 **Objetivo:** cómo levantarlo en local con un comando, variables de entorno, cómo correr la demo sin modelo y el link de prueba.
 
 *Paso 1:*
@@ -778,6 +820,17 @@ uv run uvicorn registro_contratos.api.app:app --reload   # http://127.0.0.1:8000
 - Cada conversación escribe en `out/sesiones/<id>/`. Esas carpetas no se borran solas.
 - Variables nuevas (vacías = por defecto): `API_MAX_SESIONES` (50), `API_MINUTOS_SESION` (120) y `API_USUARIO` ("analista").
 
+*Paso 17 · La página del chat:*
+
+```powershell
+uv run uvicorn registro_contratos.api.app:app --reload   # abrir http://127.0.0.1:8000 (modelo real, gasta)
+uv run python scripts/servidor_demo.py                   # la misma página con un modelo de mentira, gratis
+node --test "tests/js/*.test.mjs"                        # pruebas del JavaScript (necesita Node)
+```
+
+- `API_HOY=2026-09-03` en `.env` fija la fecha de las conversaciones web (vacía = la del servidor).
+- El servidor de demostración escribe en `out/demo-web/`. Con él, escriba primero «Procesa el buzón…» y después «confirmo el valor 0 y la fecha fin 2027-08-31»; luego apruebe las 4 tarjetas.
+
 *Paso 10 · La demo sin modelo:*
 
 ```powershell
@@ -801,7 +854,7 @@ _por completar_
 _por completar_
 
 ## B14 · Cobertura de historias de usuario
-**Se alimenta de:** Pasos 3 a 16.
+**Se alimenta de:** Pasos 3 a 17.
 **Objetivo:** dejar el estado de cada historia, los pasos que la implementan y lo que falta para producción.
 
 | Historia | Pasos | Estado | Qué falta para producción |
@@ -809,11 +862,11 @@ _por completar_
 | HU-1 Leer el buzón | 4 | 🟨 Paso 4: la herramienta lista los pendientes, decide si traen contrato por el contenido y avisa los remitentes no registrados. Paso 12: el prompt le pide al agente buscar el mensaje por el cliente y preguntar si hay más de uno. Paso 13: el ciclo ya ejecuta la herramienta cuando el modelo la pide | Comprobar con el chat real y las evaluaciones (Paso 18) que de verdad lo encuentra. |
 | HU-2 Extraer los datos | 5, 6 | ✅ Paso 6: `contratos_extraer` extrae los campos con confianza y método, maneja otrosíes y contratos marco, y guarda en `out/extracciones/` | Contratos en PDF (F4). Probar con contratos reales para ampliar los patrones (ciudades, formas de escribir fechas y cláusulas). |
 | HU-3 Validar y clasificar | 7 | ✅ Paso 7: `contratos_validar` clasifica con RN1 a RN5, busca primero por número y luego por NIT, devuelve los campos en revisión con su motivo, las diferencias y los avisos (RN9, RN10) | Ajustar el umbral de similitud con contratos reales. Con el tiempo, guardar en el maestro el objeto completo de los contratos viejos, para que la similitud también los reconozca. |
-| HU-4 Confirmar los campos dudosos | 8, 14 | ✅ Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior. Paso 14: el servidor crea la tarjeta, solo Aprobar la ejecuta (doble candado), un "sí" escrito no aprueba y quién confirmó es el usuario de la sesión. Paso 16: la API devuelve todas las tarjetas abiertas y `POST /api/confirmations/{id}` es el botón; el usuario lo pone el servidor | Los botones en la web (Paso 17) e inicio de sesión real para saber quién confirma. Medir con las evaluaciones (Paso 18) que el modelo no da por hecha una confirmación. |
+| HU-4 Confirmar los campos dudosos | 8, 14 | ✅ Paso 8: `contratos_confirmar_campo` acepta o corrige, valida el valor y guarda quién, cuándo y el valor anterior. Paso 14: el servidor crea la tarjeta, solo Aprobar la ejecuta (doble candado), un "sí" escrito no aprueba y quién confirmó es el usuario de la sesión. Paso 16: la API devuelve todas las tarjetas abiertas y `POST /api/confirmations/{id}` es el botón; el usuario lo pone el servidor. Paso 17: la página resalta las tarjetas con Aprobar y Rechazar | Inicio de sesión real para saber quién confirma (hoy es `API_USUARIO`). Medir con las evaluaciones (Paso 18) que el modelo no da por hecha una confirmación. |
 | HU-5 Registrar y archivar | 8 | ✅ Paso 8: `contratos_registrar` inserta, actualiza o solo marca; archiva el documento; deja historial y procesados; no duplica | Escribir en el SharePoint real en lugar de la copia (sección 14 del plan). |
 | HU-6 Alertar | 9 | ✅ Paso 9: `contratos_alertas` escribe `out/alertas.md` con 5 secciones (vencen, pólizas pendientes, registrados desde el corte, vencidos, sin comercial), con `hoy` inyectable y prueba *golden* | Que la gerencia confirme el umbral de 60 días (pregunta 18.3, n.º 5). Enviar el reporte por correo cada semana (C4). |
 | HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas. Paso 12: el prompt le indica al agente usarla para las preguntas sobre el maestro | Comprobar con el chat real y las evaluaciones (Paso 18) que traduce bien la pregunta a los filtros. |
-| HU-8 Manejo de errores | 3, 11, 13 | ✅ Paso 3: ninguna herramienta lanza excepciones y los errores son claros. Paso 11: cada error del modelo llega en español y dice si conviene reintentar. Paso 13: el ciclo devuelve al modelo el error de una herramienta y le muestra a la analista el del modelo, sin cerrar la sesión; topes por turno y por sesión. Paso 16: la API responde cada error en español (422 con el campo, 404, 409, 503 sin clave, 500 sin detalles técnicos) | Mostrar esos avisos en la web (Paso 17) y medir con las evaluaciones (Paso 18) que el agente sigue con el lote tras un error. |
+| HU-8 Manejo de errores | 3, 11, 13 | ✅ Paso 3: ninguna herramienta lanza excepciones y los errores son claros. Paso 11: cada error del modelo llega en español y dice si conviene reintentar. Paso 13: el ciclo devuelve al modelo el error de una herramienta y le muestra a la analista el del modelo, sin cerrar la sesión; topes por turno y por sesión. Paso 16: la API responde cada error en español (422 con el campo, 404, 409, 503 sin clave, 500 sin detalles técnicos). Paso 17: la página los muestra en rojo y los avisos de los guardarraíles en amarillo | Medir con las evaluaciones (Paso 18) que el agente sigue con el lote tras un error. |
 | HU-9 Trazabilidad | 3, 8 | ✅ Paso 3: `out/log.jsonl` sin datos personales. Paso 8: `historial.jsonl` con cada cambio y las confirmaciones guardadas en la extracción | Conservar el historial fuera del contenedor (Paso 20). |
 
 ## B15 · Decisiones y trade-offs
@@ -914,6 +967,13 @@ _por completar_
 | D97 | **Sin clave el servidor arranca**: chat y botones dan 503 con un mensaje claro; el reporte y `/api/health` funcionan (aprobado). | No arrancar sin clave. | El núcleo funciona sin modelo (principio 9) y el error se entiende desde el navegador. | 16 |
 | D98 | Quién confirma lo pone el **servidor** (`API_USUARIO`); el id de la conversación tiene **32 caracteres al azar** (aprobado). | Que lo mande el navegador; el id corto de 12. | El navegador podría mandar cualquier nombre; un id corto es más fácil de adivinar. | 16 |
 | D99 | Errores como `{"error": "…"}` en español; 422 con el campo y la razón; 500 sin detalles técnicos; mensajes de hasta 4.000 caracteres (aprobado). | Los errores en inglés que trae FastAPI. | La analista y el front deben entender el error; los detalles técnicos podrían mostrar datos internos. | 16 |
+| D100 | La página son 4 archivos en `web/` (HTML, CSS, `app.js`, `markdown.js`), servidos por FastAPI. Sin frameworks, sin librerías y sin paso de compilación (aprobado). | React u otro framework. | Es mucho más de lo que hace falta y más difícil de explicar y de revisar. | 17 |
+| D101 | **Markdown propio**, solo lo que usa el agente, armado elemento por elemento; nunca `innerHTML` (aprobado). | La librería `marked`; mostrar texto plano. | `marked` necesita `innerHTML` y una dependencia externa; en texto plano, las tablas del agente se verían desordenadas. | 17 |
+| D102 | **Encabezados de seguridad** en todo: CSP estricta, `nosniff`, `no-referrer`, `DENY`; `/docs` con su propia CSP; la API sin caché (aprobado). | La misma CSP para todo. | Rompería `/docs`. La API sin caché se agregó al implementar: lleva datos de contratos. | 17 |
+| D103 | El id de la conversación se guarda **por pestaña** (`sessionStorage`); al recargar se pinta de nuevo (aprobado). | Guardarlo para todas las pestañas (`localStorage`). | Dos pestañas en la misma conversación chocarían seguido (409). | 17 |
+| D104 | **`API_HOY`** opcional, puesta por el servidor (aprobado). | Un selector de fecha en la página. | La analista podría cambiar la fecha de registro desde el navegador. | 17 |
+| D105 | Pruebas del JavaScript con `node --test`, también en el CI; en Python, que no haya código en línea ni `innerHTML` (aprobado). | No probar el JavaScript. | El Markdown es la pieza que más puede fallar y la que protege contra el HTML de un correo. | 17 |
+| D106 | **Servidor de demostración** con un modelo de mentira y el guion de la sección 19; la página lo avisa con una franja (aprobado). | Revisar la pantalla solo con el modelo real. | Cada vuelta con el modelo real cuesta; así la pantalla se revisa gratis, y además prueba que la API deja el mismo maestro que la demo. | 17 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -953,6 +1013,8 @@ _por completar_
 - *(Paso 16)* La fecha de hoy de una conversación web es la del servidor al abrirla.
 - *(Paso 16)* Sin `session_id`, el reporte de alertas usa el maestro original de `datos/` y la fecha de hoy del servidor: lo registrado en las conversaciones no aparece ahí.
 - *(Paso 16)* Si el servidor se reinicia, las conversaciones abiertas se pierden; lo ya registrado en `out/sesiones/` se conserva.
+- *(Paso 17)* La analista usa un navegador actual (Edge, Chrome o Firefox de los últimos dos años): la página usa módulos de JavaScript y no se adapta a navegadores viejos.
+- *(Paso 17)* Una conversación se trabaja en una sola pestaña. Si se abre otra pestaña, empieza una conversación nueva.
 - *(Paso 14)* Si la analista aprueba una tarjeta y la herramienta falla al ejecutarse (por ejemplo, porque el mensaje ya se registró), no se reintenta: el modelo recibe el error en el aviso y se lo explica.
 
 ## B17 · Riesgos para producción
@@ -982,6 +1044,7 @@ _por completar_
 | 14 | Claude Code | Tarjetas, candado de un solo uso, `resolver`, avisos del sistema, cancelación, `--usuario` en el chat, prompt v2 y pruebas con el modelo falso. | Validar la tarjeta con un código aparte: habría podido aceptar algo que la herramienta después rechaza; la tarjeta y la herramienta usan la misma función. Una prueba que tenía "prompt v1" escrito a mano; ahora lee la versión real. Poner el aviso del sistema justo después de la respuesta del modelo: las pruebas con el modelo falso no lo detectaron y la API real lo rechazó (400). Se corrigió y se agregó la regla al verificador del historial. |
 | 15 | Claude Code | Revisión de valores en la respuesta, detección de frases que parecen órdenes, línea del log, correo malicioso de prueba y prueba de falsas alarmas con los 6 mensajes. | Una prueba que ponía la orden al final del objeto y esperaba que se marcara: el objeto se recorta a 200 caracteres y la orden nunca llegaba al modelo. Se movió al comienzo, que es el caso difícil. Unos guiones largos (–) que el estilo rechaza. |
 | 16 | Claude Code | Rutas de FastAPI, conversaciones en memoria, errores en español, pruebas con el TestClient (incluido el 409 con un pedido en medio de otro) y revisión de la telemetría que trae FastAPI. | Dos piezas a medio escribir en el primer borrador de `app.py` (una función de costo vacía y otra sin implementar); se quitaron antes de probar. Pasarle la configuración de prueba a `Configuracion` con `**valores`: mypy lo rechazó; se usa `model_copy`. Dejar la telemetría con sus valores de fábrica: toma el cuerpo de cada pedido. |
+| 17 | Claude Code | Página, Markdown seguro, encabezados de seguridad, servidor de demostración con guion, pruebas con Node y pytest, y un recorrido en Edge sin ventana (controlado por un script aparte) con capturas de pantalla. | Montar `web/` en la raíz: las rutas de la API habrían respondido 404 en vez de 405; se sirve en `/web/`. Correr `node --test` sobre una carpeta: Node pide un patrón de archivos. Mostrar «≈ US$0» con un modelo sin tarifa y «0 tokens» en los botones; se vio en las capturas y se corrigió. Borrar el aviso de error al volver a pintar la conversación: se perdía el mensaje recién mostrado. |
 
 ---
 

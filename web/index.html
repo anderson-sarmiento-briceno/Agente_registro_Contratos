@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<!--
+  La página del chat (Paso 17). Solo estructura: el comportamiento está en app.js y el
+  aspecto en estilos.css. No hay <script> ni style="…" ni onclick="…" aquí dentro: la
+  política de seguridad (CSP, D102) bloquea todo lo que esté escrito en la página misma.
+-->
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Registro de Contratos Vigentes</title>
+    <link rel="icon" href="/web/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/web/estilos.css">
+    <script type="module" src="/web/app.js"></script>
+  </head>
+  <body>
+    <header class="cabecera">
+      <div>
+        <h1>Registro de Contratos Vigentes</h1>
+        <p id="estado-servidor" class="estado">Conectando con el servidor…</p>
+      </div>
+      <nav class="acciones" aria-label="Acciones">
+        <a id="descargar-alertas" class="boton secundario" href="/api/reportes/alertas" download>Descargar alertas</a>
+        <button id="nueva-conversacion" type="button" class="boton secundario">Nueva conversación</button>
+      </nav>
+    </header>
+
+    <p id="franja-demo" class="franja franja-demo" hidden>
+      Modo demostración: responde un modelo de mentira con un guion fijo (el ejemplo de la
+      sección 19 del plan), sin gastar. Responde lo mismo escriba lo que escriba.
+    </p>
+    <p id="franja-sin-clave" class="franja franja-error" hidden>
+      Falta configurar la clave del modelo en el servidor. El chat no está disponible;
+      el botón «Descargar alertas» sí funciona.
+    </p>
+
+    <main id="conversacion" class="conversacion" aria-live="polite" aria-label="Conversación">
+      <section id="bienvenida" class="bienvenida">
+        <h2>¿Qué hace este agente?</h2>
+        <p>
+          Lee el buzón de contratos, extrae los datos, los compara con el maestro y registra
+          lo que está limpio. Lo dudoso no se registra sin usted: le muestra una tarjeta con
+          lo que se va a escribir y usted la aprueba o la rechaza con los botones.
+        </p>
+        <p class="ejemplo">
+          Por ejemplo: «Procesa el buzón de contratos. Registra lo que esté limpio, muéstrame
+          lo que requiere revisión campo por campo y termina con el reporte de alertas.»
+        </p>
+      </section>
+    </main>
+
+    <footer class="pie">
+      <section id="tarjetas" class="tarjetas" aria-label="Confirmaciones pendientes" hidden>
+        <h2>Confirmaciones pendientes</h2>
+        <p class="nota">
+          Apruebe o rechace cada una con los botones. Escribir «sí» no aprueba nada: si
+          escribe un mensaje nuevo, estas confirmaciones se cancelan sin ejecutarse.
+        </p>
+        <ul id="lista-tarjetas" class="lista-tarjetas"></ul>
+      </section>
+
+      <p id="pensando" class="pensando" role="status" hidden>
+        El agente está trabajando… <span id="segundos">0</span> s
+      </p>
+      <p id="error" class="aviso-error" role="alert" hidden></p>
+
+      <form id="formulario" class="formulario">
+        <label for="mensaje" class="solo-lectores">Su mensaje</label>
+        <textarea id="mensaje" rows="3" maxlength="4000"
+          placeholder="Escriba su mensaje. Enter envía; Mayús + Enter hace una nueva línea."></textarea>
+        <div class="formulario-pie">
+          <span id="contador" class="discreto">0 / 4000</span>
+          <span id="costo" class="discreto"></span>
+          <button id="enviar" type="submit" class="boton">Enviar</button>
+        </div>
+      </form>
+    </footer>
+  </body>
+</html>

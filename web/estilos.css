@@ -1,0 +1,423 @@
+/* Aspecto de la página del chat (Paso 17). Sencillo y legible: colores con buen contraste,
+   letra del sistema y una sola columna que se adapta al ancho de la pantalla. */
+
+:root {
+  --azul: #1f4e79;
+  --azul-claro: #e8f0f8;
+  --gris: #5a6270;
+  --borde: #d5dae1;
+  --fondo: #f6f7f9;
+  --verde: #1e6b34;
+  --verde-claro: #e7f4ea;
+  --rojo: #a32020;
+  --rojo-claro: #fbeaea;
+  --amarillo: #7a5a00;
+  --amarillo-claro: #fff6d6;
+  --radio: 8px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Lo marcado con hidden no se ve, aunque una regla de abajo diga lo contrario. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #1c2430;
+  background: var(--fondo);
+}
+
+/* --- Cabecera --------------------------------------------------------------------- */
+.cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  background: var(--azul);
+  color: #fff;
+}
+
+.cabecera h1 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.estado {
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.acciones {
+  display: flex;
+  gap: 8px;
+}
+
+.franja {
+  margin: 0;
+  padding: 8px 20px;
+  font-size: 0.9rem;
+}
+
+.franja-demo {
+  background: var(--amarillo-claro);
+  color: var(--amarillo);
+}
+
+.franja-error {
+  background: var(--rojo-claro);
+  color: var(--rojo);
+}
+
+/* --- Botones ---------------------------------------------------------------------- */
+.boton {
+  display: inline-block;
+  padding: 7px 14px;
+  border: 1px solid var(--azul);
+  border-radius: var(--radio);
+  background: var(--azul);
+  color: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.boton.secundario {
+  background: #fff;
+  color: var(--azul);
+}
+
+.boton.aprobar {
+  background: var(--verde);
+  border-color: var(--verde);
+}
+
+.boton.rechazar {
+  background: #fff;
+  border-color: var(--rojo);
+  color: var(--rojo);
+}
+
+.boton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.boton:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 3px solid #f2b705;
+  outline-offset: 2px;
+}
+
+/* --- Conversación ----------------------------------------------------------------- */
+.conversacion {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bienvenida {
+  max-width: 760px;
+  color: var(--gris);
+}
+
+.bienvenida h2 {
+  color: #1c2430;
+  font-size: 1.05rem;
+}
+
+.ejemplo {
+  font-style: italic;
+}
+
+.burbuja {
+  max-width: 980px;
+  padding: 10px 14px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: #fff;
+}
+
+.burbuja.analista {
+  align-self: flex-end;
+  max-width: 760px;
+  background: var(--azul-claro);
+  border-color: #c4d6ea;
+}
+
+.burbuja.con-aviso {
+  border-left: 4px solid var(--amarillo);
+}
+
+.quien {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+  color: var(--gris);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.texto-analista {
+  margin: 0;
+  white-space: pre-wrap; /* respeta los saltos de línea que escribió la analista */
+}
+
+.accion {
+  align-self: flex-end;
+  max-width: 760px;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--radio);
+  font-size: 0.9rem;
+}
+
+.accion.aprobada {
+  background: var(--verde-claro);
+  color: var(--verde);
+}
+
+.accion.rechazada {
+  background: var(--rojo-claro);
+  color: var(--rojo);
+}
+
+.aviso {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: var(--radio);
+  background: var(--amarillo-claro);
+  color: var(--amarillo);
+}
+
+.discreto {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: var(--gris);
+}
+
+/* --- Respuesta del agente (Markdown) ---------------------------------------------- */
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  margin: 12px 0 6px;
+  font-size: 1rem;
+}
+
+code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #eef0f3;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 8px;
+  border-radius: var(--radio);
+  background: #eef0f3;
+}
+
+pre code {
+  padding: 0;
+}
+
+.tabla-contenedor {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  margin: 6px 0;
+  font-size: 0.9rem;
+}
+
+th,
+td {
+  padding: 4px 8px;
+  border: 1px solid var(--borde);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: #f0f2f5;
+}
+
+/* --- Tabla de herramientas -------------------------------------------------------- */
+.herramientas {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radio);
+  background: #f8f9fb;
+}
+
+.herramientas summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--gris);
+}
+
+.herramientas table {
+  font-size: 0.82rem;
+}
+
+.numero,
+.marca {
+  text-align: center;
+}
+
+.argumentos {
+  word-break: break-all;
+}
+
+.estado-ok .marca {
+  color: var(--verde);
+}
+
+.estado-error .marca,
+.estado-rechazada .marca {
+  color: var(--rojo);
+}
+
+.estado-pendiente {
+  background: var(--amarillo-claro);
+}
+
+.sospechoso {
+  color: var(--rojo);
+  font-weight: 600;
+}
+
+/* --- Pie: tarjetas, estado y caja de texto ---------------------------------------- */
+.pie {
+  padding: 10px 20px 14px;
+  border-top: 1px solid var(--borde);
+  background: #fff;
+}
+
+.tarjetas {
+  max-height: 40vh;
+  overflow-y: auto;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 2px solid #e0a800;
+  border-radius: var(--radio);
+  background: var(--amarillo-claro);
+}
+
+.tarjetas h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.nota {
+  margin: 4px 0 8px;
+  font-size: 0.85rem;
+  color: var(--amarillo);
+}
+
+.lista-tarjetas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.tarjeta {
+  padding: 8px 10px;
+  border: 1px solid #e6cf7a;
+  border-radius: var(--radio);
+  background: #fff;
+}
+
+.tarjeta-id {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--gris);
+}
+
+.tarjeta-texto {
+  margin: 2px 0 8px;
+  font-weight: 600;
+}
+
+.tarjeta-botones {
+  display: flex;
+  gap: 8px;
+}
+
+.pensando {
+  margin: 0 0 8px;
+  color: var(--azul);
+  font-weight: 600;
+}
+
+.aviso-error {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: var(--radio);
+  background: var(--rojo-claro);
+  color: var(--rojo);
+}
+
+.formulario textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  font: inherit;
+  resize: vertical;
+}
+
+.formulario-pie {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.formulario-pie .discreto {
+  margin: 0;
+}
+
+#contador {
+  margin-right: auto;
+}
+
+/* Solo para lectores de pantalla: no se ve, pero se lee en voz alta. */
+.solo-lectores {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

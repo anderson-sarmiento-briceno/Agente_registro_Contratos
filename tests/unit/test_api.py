@@ -342,6 +342,7 @@ def test_sin_clave_el_chat_da_503_y_lo_demas_funciona(armar: Callable[..., TestC
         "provider": "anthropic",
         "model": "claude-haiku-5-5",
         "llm_disponible": False,
+        "demo": False,
     }
     # El reporte sale del maestro original de datos/, con la fecha de hoy del servidor.
     reporte = cliente.get("/api/reportes/alertas")

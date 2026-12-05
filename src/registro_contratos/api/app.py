@@ -1,6 +1,8 @@
-"""La API HTTP del agente, con FastAPI (Paso 16).
+"""La API HTTP del agente, con FastAPI (Pasos 16 y 17).
 
 Rutas:
+    GET  /                              la página del chat (web/index.html, Paso 17)
+    GET  /web/...                       sus archivos: estilos, JavaScript, ícono
     POST /api/chat                      un mensaje de la analista → el turno del agente
     POST /api/confirmations/{id}        el botón Aprobar o Rechazar de una tarjeta
     GET  /api/sessions/{id}             lo que vio la analista en esa conversación (D96)
@@ -19,6 +21,8 @@ Decisiones (D91 a D99):
   pisan la copia del maestro.
 - Todo error sale en español como {"error": "..."} (D99); un error inesperado, sin detalles
   técnicos (esos quedan en la consola del servidor).
+- Encabezados de seguridad en cada respuesta (D102), ver ENCABEZADOS_SEGURIDAD.
+- La fecha de "hoy" de las conversaciones: API_HOY o, si está vacía, la del servidor (D104).
 
 Por qué las rutas son `def` y no `async def`: el agente llama al modelo y escribe archivos
 de forma bloqueante. FastAPI ejecuta las rutas `def` en hilos aparte, así un turno largo no
@@ -26,8 +30,9 @@ detiene a los demás pedidos.
 """
 
 import logging
+import mimetypes
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import date
 from pathlib import Path
@@ -36,7 +41,8 @@ from typing import Annotated
 from fastapi import FastAPI, Query, Request
 from fastapi import Path as RutaParam  # "Path" ya es la ruta de archivos (pathlib)
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 import registro_contratos.herramientas.contratos  # noqa: F401  (registra las herramientas)
@@ -78,6 +84,39 @@ from registro_contratos.herramientas.errores import ErrorHerramienta
 registro_log = logging.getLogger(__name__)
 
 CARPETA_SESIONES = "sesiones"  # out/sesiones/<id>/ (D95)
+CARPETA_WEB = RAIZ_PROYECTO / "web"  # la página del chat (Paso 17)
+
+# Windows a veces anota .js como "text/plain" en su registro, y Python toma ese tipo. Con
+# `nosniff` (D102) el navegador se negaría a ejecutar app.js. Se fija el tipo correcto.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("image/svg+xml", ".svg")
+
+# --- Encabezados de seguridad (D102) ---------------------------------------------------
+# CSP ("política de seguridad del contenido"): de dónde puede cargar cosas la página.
+# - default-src 'none': nada, salvo lo que se permite abajo;
+# - script-src / style-src 'self': solo los archivos de este servidor. Sin 'unsafe-inline',
+#   un <script> o un onclick="…" metido en la página no se ejecuta;
+# - connect-src 'self': el JavaScript solo puede hablar con esta misma API;
+# - frame-ancestors 'none': ninguna otra página puede meter esta dentro de un marco (así no
+#   pueden engañar a la analista para que pulse Aprobar sin saberlo).
+CSP_PAGINA = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+# /docs (Swagger) carga sus scripts y estilos de un CDN y trae un script en línea: recibe
+# una política más abierta, SOLO esa ruta. Si se apaga en producción se decide en el Paso 19.
+CSP_DOCS = (
+    "default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; connect-src 'self'; "
+    "base-uri 'none'; frame-ancestors 'none'"
+)
+RUTAS_DOCS = ("/docs", "/openapi.json")
+ENCABEZADOS_SEGURIDAD = {
+    "X-Content-Type-Options": "nosniff",  # el navegador no "adivina" el tipo de un archivo
+    "X-Frame-Options": "DENY",  # lo mismo que frame-ancestors, para navegadores viejos
+    "Referrer-Policy": "no-referrer",  # al salir de la página no se cuenta de dónde venía
+}
 
 # --- Mensajes de error (D99) -----------------------------------------------------------
 MENSAJE_SIN_CLAVE = (
@@ -127,14 +166,23 @@ def crear_app(
     adaptador: AdaptadorLLM | None = None,
     instrucciones: Instrucciones | None = None,
     raiz: Path = RAIZ_PROYECTO,
-    hoy: Callable[[], date] = date.today,
+    hoy: Callable[[], date] | None = None,
     reloj_sesiones: Callable[[], float] = time.monotonic,
+    carpeta_sesiones: Path | None = None,
+    carpeta_web: Path = CARPETA_WEB,
+    demo: bool = False,
 ) -> FastAPI:
     """Arma la aplicación. Sin argumentos usa el .env, el modelo real y el proyecto.
 
     Las pruebas pasan un ModeloFalso (`adaptador`), una copia temporal del proyecto (`raiz`),
-    una fecha fija (`hoy`) y un reloj que pueden adelantar (`reloj_sesiones`)."""
+    una fecha fija (`hoy`) y un reloj que pueden adelantar (`reloj_sesiones`).
+    El servidor de demostración (scripts/servidor_demo.py, D106) usa `demo=True`, para que la
+    página muestre la franja «modo demostración», y su propia `carpeta_sesiones`."""
     config = config or Configuracion()
+    if hoy is None:
+        # D104: API_HOY fija la fecha; si está vacía, la del servidor al abrir cada sesión.
+        fecha_fija = config.api_hoy
+        hoy = (lambda: fecha_fija) if fecha_fija is not None else date.today
     instrucciones = instrucciones or cargar_instrucciones()
     if adaptador is None:
         try:
@@ -156,15 +204,16 @@ def crear_app(
     # "anthropic" es el proveedor configurado (aunque falte la clave); "otro" solo aparece en
     # las pruebas, que usan el modelo falso.
     es_anthropic = adaptador is None or isinstance(adaptador, ProveedorAnthropic)
-    proveedor = "anthropic" if es_anthropic else "otro"
+    proveedor = "demostracion" if demo else ("anthropic" if es_anthropic else "otro")
     almacen = AlmacenSesiones(
         maximo=config.api_max_sesiones,
         minutos=config.api_minutos_sesion,
         reloj=reloj_sesiones,
     )
-    carpeta_sesiones = raiz / CARPETA_SALIDA / CARPETA_SESIONES
+    carpeta_sesiones = carpeta_sesiones or raiz / CARPETA_SALIDA / CARPETA_SESIONES
 
     app = FastAPI(
+        redoc_url=None,  # una sola documentación (/docs) basta
         title="Registro de Contratos Vigentes",
         description=(
             "API del agente que registra los contratos del buzón. Los textos van en español; "
@@ -178,6 +227,7 @@ def crear_app(
         telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
     )
     _instalar_manejo_de_errores(app)
+    _instalar_encabezados(app)
 
     # --- Ayudas internas (usan lo de arriba) ------------------------------------------
     def agente_disponible() -> Agente:
@@ -322,10 +372,41 @@ def crear_app(
     def salud() -> Salud:
         """¿Está vivo el servidor y hay modelo? Nunca muestra la clave."""
         return Salud(
-            ok=True, provider=proveedor, model=modelo, llm_disponible=agente is not None
+            ok=True,
+            provider=proveedor,
+            model=modelo,
+            llm_disponible=agente is not None,
+            demo=demo,
         )
 
+    # --- La página del chat (Paso 17) ------------------------------------------------
+    # Se sirve en "/" y sus archivos en "/web/…". No se monta la carpeta en "/" para que las
+    # rutas de la API sigan respondiendo 405 (método no permitido) en vez de 404.
+    @app.get("/", include_in_schema=False)
+    def pagina() -> FileResponse:
+        return FileResponse(carpeta_web / "index.html", media_type="text/html; charset=utf-8")
+
+    app.mount("/web", StaticFiles(directory=carpeta_web), name="web")
     return app
+
+
+def _instalar_encabezados(app: FastAPI) -> None:
+    """Agrega los encabezados de seguridad (D102) a TODAS las respuestas: la página, sus
+    archivos y la API. Las respuestas de la API, además, no se guardan en caché: llevan
+    datos de contratos y no deben quedar copiados en el navegador ni en un proxy."""
+
+    @app.middleware("http")
+    async def _encabezados(
+        pedido: Request, siguiente: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        respuesta = await siguiente(pedido)
+        ruta = pedido.url.path
+        respuesta.headers.update(ENCABEZADOS_SEGURIDAD)
+        es_docs = ruta in RUTAS_DOCS or ruta.startswith("/docs/")
+        respuesta.headers["Content-Security-Policy"] = CSP_DOCS if es_docs else CSP_PAGINA
+        if ruta.startswith("/api/"):
+            respuesta.headers["Cache-Control"] = "no-store"
+        return respuesta
 
 
 # --- Piezas sueltas ---------------------------------------------------------------------

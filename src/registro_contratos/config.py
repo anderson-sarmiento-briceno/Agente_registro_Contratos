@@ -4,6 +4,7 @@ Por qué pydantic-settings: valida los tipos al arrancar y da un error claro si
 algo está mal escrito, en vez de fallar más tarde en medio de un proceso.
 """
 
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -58,8 +59,12 @@ class Configuracion(BaseSettings):
     # - Quién confirma en la web, hasta que haya inicio de sesión real (fase posterior).
     #   Lo pone el servidor, nunca el navegador ni el modelo.
     api_usuario: Annotated[str, Field(min_length=1, max_length=60)] = "analista"
+    # - La fecha de "hoy" de las conversaciones web (D104), como `--hoy` en el chat de la
+    #   terminal. Vacía = la fecha del servidor. Sirve para repetir el ejemplo del plan con
+    #   2026-09-03. La decide el servidor, nunca el navegador.
+    api_hoy: date | None = None
 
-    @field_validator("anthropic_api_key", "llm_esfuerzo", mode="before")
+    @field_validator("anthropic_api_key", "llm_esfuerzo", "api_hoy", mode="before")
     @classmethod
     def _vacio_es_ausente(cls, valor: object) -> object:
         """Una variable escrita como `LLM_ESFUERZO=` (vacía) cuenta como no definida."""

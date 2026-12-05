@@ -186,3 +186,5 @@ class Salud(_Salida):
     provider: str
     model: str
     llm_disponible: bool
+    # True en el servidor de demostración (D106): la página muestra «modo demostración».
+    demo: bool = False
