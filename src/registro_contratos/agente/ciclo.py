@@ -53,6 +53,7 @@ from registro_contratos.agente.llm.tipos import (
     Texto,
     Uso,
 )
+from registro_contratos.agente.registro_costos import RegistroCostos, mensajes_procesados
 from registro_contratos.agente.sesion import ConfirmacionPendiente, Sesion
 from registro_contratos.config import Configuracion
 from registro_contratos.herramientas.base import REGISTRO, Herramienta, Registro, Resultado
@@ -154,10 +155,12 @@ RESUMEN_CANCELADA = "cancelada por un mensaje nuevo ({id})"
 
 @dataclass(frozen=True)
 class Topes:
-    """Los topes del ciclo (D69). Los valores por defecto son los del plan (CA1)."""
+    """Los topes del ciclo (D69). Los valores por defecto son los de config.py: el de tokens
+    subió de 400.000 a 1.000.000 en el Paso 19 (D122); el gasto lo controlan los topes en
+    dólares de la API."""
 
     iteraciones: int = 25
-    tokens_sesion: int = 400_000
+    tokens_sesion: int = 1_000_000
 
     @classmethod
     def desde_configuracion(cls, config: Configuracion) -> "Topes":
@@ -203,11 +206,15 @@ class Agente:
         instrucciones: Instrucciones,
         registro: Registro = REGISTRO,
         topes: Topes | None = None,
+        costos: RegistroCostos | None = None,
     ) -> None:
         self._adaptador = adaptador
         self._instrucciones = instrucciones
         self._registro = registro
         self._topes = topes or Topes()
+        # Dónde se anota el costo de cada turno (D120); None = no se anota (evaluaciones,
+        # pruebas).
+        self._costos = costos
         # Las definiciones se arman una vez: siempre iguales, para la caché (D59).
         self._definiciones = definiciones_de(registro)
 
@@ -310,8 +317,8 @@ class Agente:
         )
         return self._turno(sesion, mensaje, "tope_iteraciones", llamadas, uso_turno)
 
-    @staticmethod
     def _turno(
+        self,
         sesion: Sesion,
         texto: str,
         motivo: MotivoTurno,
@@ -319,7 +326,22 @@ class Agente:
         uso: Uso,
         avisos: tuple[str, ...] = (),
     ) -> Turno:
-        """Arma el turno con las tarjetas que siguen abiertas en la sesión."""
+        """Arma el turno con las tarjetas que siguen abiertas en la sesión y anota su costo.
+        Todo turno pasa por aquí, termine bien o en un tope: así ningún gasto queda sin
+        anotar."""
+        if self._costos is not None:
+            self._costos.anotar(
+                sesion_id=sesion.id,
+                modelo=self._adaptador.modelo,
+                instrucciones=self._instrucciones.version,
+                motivo=motivo,
+                uso=uso,
+                herramientas=len(llamadas),
+                mensajes_procesados=mensajes_procesados(
+                    (ll.herramienta, ll.argumentos.get("mensaje_id"), ll.estado)
+                    for ll in llamadas
+                ),
+            )
         return Turno(texto, motivo, llamadas, uso, sesion.pendientes, avisos)
 
     # --- Guardarraíl de valores (D84 a D86) ------------------------------------------

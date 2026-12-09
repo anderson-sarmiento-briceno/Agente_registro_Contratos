@@ -114,7 +114,8 @@ def test_esfuerzo_mal_escrito_se_rechaza_al_arrancar() -> None:
 # --- Configuración: topes del ciclo (D69) --------------------------------------------
 def test_topes_por_defecto_y_vacios() -> None:
     config = Configuracion(_env_file=None, llm_tope_iteraciones="", llm_tope_tokens_sesion="")
-    assert (config.llm_tope_iteraciones, config.llm_tope_tokens_sesion) == (25, 400_000)
+    # El de tokens subió de 400.000 a 1.000.000 en el Paso 19 (D122).
+    assert (config.llm_tope_iteraciones, config.llm_tope_tokens_sesion) == (25, 1_000_000)
 
 
 def test_topes_configurados() -> None:

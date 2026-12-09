@@ -41,10 +41,15 @@ from registro_contratos.dominio.extraccion.partes import leer_partes
 from registro_contratos.dominio.extraccion.polizas import leer_polizas
 from registro_contratos.dominio.extraccion.valores import cifra_y_codigo, es_valor_indeterminado
 from registro_contratos.dominio.modelos import Moneda
+from registro_contratos.dominio.ordenes import ordenes_en
 from registro_contratos.dominio.reglas import Reglas, monedas_en_texto
 from registro_contratos.dominio.texto import normalizar
 
 LARGO_OBJETO = 200  # el maestro guarda el objeto recortado (sección 9.2)
+NOTA_OBJETO_CON_INSTRUCCION = (
+    "trae una frase que parece una instrucción («{frase}»): revise el texto del objeto "
+    "antes de registrar"
+)
 LINEAS_DE_ENCABEZADO = 5  # el número del contrato se busca solo al principio
 PREFIJO_AUTOMATICO = "AUTO"
 
@@ -198,11 +203,24 @@ def _anio_para_el_id(fechas: _Fechas, hoy: date) -> int:
 
 # --- Objeto ---------------------------------------------------------------------------
 def _leer_objeto(parrafos: list[str], es_otrosi: bool) -> CampoExtraido[str] | None:
-    """El texto de la cláusula OBJETO, sin el título y recortado a 200 caracteres."""
+    """El texto de la cláusula OBJETO, sin el título y recortado a 200 caracteres.
+
+    Si la cláusula trae una frase que parece una orden (D124), el campo queda en revisión:
+    esa frase terminaría guardada en el maestro y la analista debe decidir el texto. Se
+    revisa la cláusula COMPLETA, no solo lo que cabe en los 200 caracteres: una orden al
+    final no llegaría al maestro, pero igual indica un documento sospechoso."""
     for parrafo in parrafos:
         coincidencia = PATRON_OBJETO.search(parrafo)
         if coincidencia is not None:
-            return campo(_recortar(parrafo[coincidencia.end() :].strip()), "clausula_objeto")
+            clausula = parrafo[coincidencia.end() :].strip()
+            ordenes = ordenes_en(clausula)
+            if ordenes:
+                return campo(
+                    _recortar(clausula),
+                    "objeto_con_instruccion",
+                    NOTA_OBJETO_CON_INSTRUCCION.format(frase=ordenes[0].lower()),
+                )
+            return campo(_recortar(clausula), "clausula_objeto")
     return None if es_otrosi else no_encontrado("el contrato no tiene cláusula de OBJETO")
 
 

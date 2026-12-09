@@ -70,6 +70,8 @@ def armar_app(raiz: Path = RAIZ_PROYECTO) -> FastAPI:
         hoy=lambda: HOY_DE_LA_DEMO,
         carpeta_sesiones=raiz / "out" / CARPETA_DEMO / "sesiones",
         demo=True,
+        # Su propio costos.jsonl (Paso 19): el guion no debe contar como gasto real del día.
+        ruta_costos=raiz / "out" / CARPETA_DEMO / "costos.jsonl",
     )
 
 

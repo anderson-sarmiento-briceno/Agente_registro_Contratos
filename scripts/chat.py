@@ -35,10 +35,12 @@ from registro_contratos.agente.llm.adaptador import AdaptadorLLM
 from registro_contratos.agente.llm.costos import texto_costo
 from registro_contratos.agente.llm.proveedor_anthropic import ProveedorAnthropic
 from registro_contratos.agente.llm.tipos import ErrorLLM
+from registro_contratos.agente.registro_costos import ARCHIVO_COSTOS, RegistroCostos
 from registro_contratos.agente.sesion import Sesion
 from registro_contratos.config import RAIZ_PROYECTO, Configuracion
 from registro_contratos.dominio.reglas import ReglasInvalidas
 from registro_contratos.dominio.validacion import describir_error_validacion
+from registro_contratos.herramientas.contexto import CARPETA_SALIDA
 
 PALABRAS_PARA_SALIR = {"salir", "exit", "quit"}
 MARCAS = {
@@ -169,7 +171,12 @@ def main(
         return 1
 
     topes = Topes.desde_configuracion(config)
-    agente = Agente(adaptador=adaptador, instrucciones=instrucciones, topes=topes)
+    # El costo de cada turno, en out/costos.jsonl con origen "chat" (Paso 19, D120). Siempre
+    # en out/ del proyecto (aunque se use --salida): es el registro de gasto de todo el equipo.
+    costos = RegistroCostos(raiz / CARPETA_SALIDA / ARCHIVO_COSTOS, "chat")
+    agente = Agente(
+        adaptador=adaptador, instrucciones=instrucciones, topes=topes, costos=costos
+    )
     sesion = Sesion.nueva(
         hoy=opciones.hoy, raiz=raiz, carpeta_out=carpeta, usuario=opciones.usuario
     )

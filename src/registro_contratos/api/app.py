@@ -23,6 +23,10 @@ Decisiones (D91 a D99):
   técnicos (esos quedan en la consola del servidor).
 - Encabezados de seguridad en cada respuesta (D102), ver ENCABEZADOS_SEGURIDAD.
 - La fecha de "hoy" de las conversaciones: API_HOY o, si está vacía, la del servidor (D104).
+- Topes de la demo abierta (Paso 19, D116 a D119, api/limites.py): por día, por conversación
+  y por visitante; al pasarse, 429 en español con Retry-After.
+- El costo de cada turno queda en out/costos.jsonl (D120), con origen "web".
+- /docs y /openapi.json se apagan con API_DOCS=false (D123).
 
 Por qué las rutas son `def` y no `async def`: el agente llama al modelo y escribe archivos
 de forma bloqueante. FastAPI ejecuta las rutas `def` en hilos aparte, así un turno largo no
@@ -34,7 +38,7 @@ import mimetypes
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -52,6 +56,7 @@ from registro_contratos.agente.llm.adaptador import AdaptadorLLM
 from registro_contratos.agente.llm.costos import costo_aproximado
 from registro_contratos.agente.llm.proveedor_anthropic import ProveedorAnthropic
 from registro_contratos.agente.llm.tipos import ErrorLLM
+from registro_contratos.agente.registro_costos import ARCHIVO_COSTOS, RegistroCostos, leer_costos
 from registro_contratos.agente.sesion import Sesion, nuevo_id_sesion
 from registro_contratos.api.esquemas import (
     MAXIMO_CARACTERES_ID,
@@ -65,6 +70,7 @@ from registro_contratos.api.esquemas import (
     respuesta_de_turno,
     tarjetas,
 )
+from registro_contratos.api.limites import ORIGEN_WEB, Limites, TopeAlcanzado, TopesDemo
 from registro_contratos.api.sesiones import (
     AlmacenSesiones,
     Conversacion,
@@ -153,11 +159,27 @@ TEXTO_APROBO = "Aprobó {id}: {tarjeta}"
 TEXTO_RECHAZO = "Rechazó {id}: {tarjeta}"
 
 
-class ErrorApi(HTTPException):
-    """Un error que se le explica a quien llamó: código HTTP y mensaje en español."""
+VISITANTE_DESCONOCIDO = "desconocido"  # si el servidor no sabe la IP (no debería pasar)
 
-    def __init__(self, codigo: int, mensaje: str) -> None:
-        super().__init__(status_code=codigo, detail=mensaje)
+
+class ErrorApi(HTTPException):
+    """Un error que se le explica a quien llamó: código HTTP y mensaje en español.
+    `headers`: encabezados extra, por ejemplo Retry-After en un 429."""
+
+    def __init__(self, codigo: int, mensaje: str, headers: dict[str, str] | None = None) -> None:
+        super().__init__(status_code=codigo, detail=mensaje, headers=headers)
+
+
+def error_de_tope(tope: TopeAlcanzado) -> ErrorApi:
+    """El 429 de un tope (D117): con Retry-After si se libera solo."""
+    encabezados = {"Retry-After": str(tope.segundos)} if tope.segundos is not None else None
+    return ErrorApi(429, tope.mensaje, encabezados)
+
+
+def visitante_de(solicitud: Request) -> str:
+    """La IP del visitante, solo para contar sus mensajes en memoria (D119). Detrás de un
+    proxy (Render), uvicorn la toma de X-Forwarded-For con --proxy-headers (Paso 20)."""
+    return solicitud.client.host if solicitud.client is not None else VISITANTE_DESCONOCIDO
 
 
 def crear_app(
@@ -171,14 +193,19 @@ def crear_app(
     carpeta_sesiones: Path | None = None,
     carpeta_web: Path = CARPETA_WEB,
     demo: bool = False,
+    ruta_costos: Path | None = None,
+    reloj_limites: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> FastAPI:
     """Arma la aplicación. Sin argumentos usa el .env, el modelo real y el proyecto.
 
     Las pruebas pasan un ModeloFalso (`adaptador`), una copia temporal del proyecto (`raiz`),
-    una fecha fija (`hoy`) y un reloj que pueden adelantar (`reloj_sesiones`).
+    una fecha fija (`hoy`) y relojes que pueden adelantar (`reloj_sesiones`, para el
+    vencimiento, y `reloj_limites`, para el cambio de día de los topes).
     El servidor de demostración (scripts/servidor_demo.py, D106) usa `demo=True`, para que la
-    página muestre la franja «modo demostración», y su propia `carpeta_sesiones`."""
+    página muestre la franja «modo demostración», y su propia `carpeta_sesiones` y
+    `ruta_costos` (así no se mezcla con el gasto real)."""
     config = config or Configuracion()
+    ruta_costos = ruta_costos or raiz / CARPETA_SALIDA / ARCHIVO_COSTOS
     if hoy is None:
         # D104: API_HOY fija la fecha; si está vacía, la del servidor al abrir cada sesión.
         fecha_fija = config.api_hoy
@@ -196,9 +223,16 @@ def crear_app(
             adaptador=adaptador,
             instrucciones=instrucciones,
             topes=Topes.desde_configuracion(config),
+            costos=RegistroCostos(ruta_costos, ORIGEN_WEB),
         )
         if adaptador is not None
         else None
+    )
+    # Los topes de la demo (D116); el gasto de hoy se recupera de costos.jsonl.
+    limites = Limites(
+        TopesDemo.desde_configuracion(config),
+        gasto_previo=leer_costos(ruta_costos),
+        reloj=reloj_limites,
     )
     modelo = adaptador.modelo if adaptador is not None else config.llm_modelo
     # "anthropic" es el proveedor configurado (aunque falte la clave); "otro" solo aparece en
@@ -214,6 +248,10 @@ def crear_app(
 
     app = FastAPI(
         redoc_url=None,  # una sola documentación (/docs) basta
+        # D123: con API_DOCS=false no hay /docs ni /openapi.json (404), la única página con
+        # una CSP más abierta. En producción se apaga (Paso 20).
+        docs_url="/docs" if config.api_docs else None,
+        openapi_url="/openapi.json" if config.api_docs else None,
         title="Registro de Contratos Vigentes",
         description=(
             "API del agente que registra los contratos del buzón. Los textos van en español; "
@@ -251,6 +289,25 @@ def crear_app(
         except SesionNoEncontrada:
             raise ErrorApi(404, MENSAJE_SESION_NO_ENCONTRADA) from None
 
+    def reservar(solicitud: Request, conversacion: Conversacion | None) -> None:
+        """Revisa los topes de la demo para UN turno (D116); si se alcanzó uno, 429.
+        Sin `conversacion`, el turno abre una nueva."""
+        try:
+            limites.reservar(
+                visitante_de(solicitud),
+                nueva=conversacion is None,
+                mensajes_sesion=conversacion.mensajes if conversacion else 0,
+                usd_sesion=(
+                    costo_aproximado(modelo, conversacion.sesion.uso) or 0.0
+                    if conversacion
+                    else 0.0
+                ),
+            )
+        except TopeAlcanzado as tope:
+            raise error_de_tope(tope) from None
+        if conversacion is not None:
+            conversacion.mensajes += 1
+
     @contextmanager
     def turno_de(conversacion: Conversacion) -> Iterator[None]:
         """Reserva la conversación para UN turno; si ya hay otro en curso, 409 (D94)."""
@@ -263,28 +320,33 @@ def crear_app(
 
     # --- Rutas ------------------------------------------------------------------------
     @app.post("/api/chat", response_model=RespuestaTurno, tags=["chat"])
-    def chat(pedido: PedidoChat) -> RespuestaTurno:
+    def chat(pedido: PedidoChat, solicitud: Request) -> RespuestaTurno:
         """Un mensaje de la analista. Sin `session_id` se abre una conversación nueva.
-        Un mensaje nuevo cancela las tarjetas abiertas (D80): escribir "sí" no aprueba."""
+        Un mensaje nuevo cancela las tarjetas abiertas (D80): escribir "sí" no aprueba.
+        Antes del turno se revisan los topes de la demo (D116): si se alcanzó uno, 429."""
         el_agente = agente_disponible()
         if pedido.session_id is None:
+            reservar(solicitud, None)  # una conversación nueva: se revisa antes de crearla
             try:
                 conversacion = almacen.crear(nueva_sesion)
             except SinCupo:
                 raise ErrorApi(
                     503, MENSAJE_SIN_CUPO.format(maximo=config.api_max_sesiones)
                 ) from None
+            conversacion.mensajes = 1
         else:
             conversacion = abrir(pedido.session_id)
         sesion = conversacion.sesion
         with turno_de(conversacion):
+            if pedido.session_id is not None:
+                reservar(solicitud, conversacion)
             conversacion.transcripcion.append(
                 EntradaConversacion(role="analyst", action="message", text=pedido.message)
             )
             turno = el_agente.responder(sesion, pedido.message)
-            respuesta = respuesta_de_turno(
-                sesion.id, turno, costo_aproximado(modelo, turno.uso)
-            )
+            costo = costo_aproximado(modelo, turno.uso)
+            limites.sumar_gasto(costo)
+            respuesta = respuesta_de_turno(sesion.id, turno, costo)
             conversacion.transcripcion.append(_entrada_del_agente(respuesta))
         return respuesta
 
@@ -294,9 +356,11 @@ def crear_app(
     def confirmar(
         confirmation_id: Annotated[str, RutaParam(min_length=1, max_length=20)],
         pedido: PedidoConfirmacion,
+        solicitud: Request,
     ) -> RespuestaTurno:
         """El botón Aprobar (`approve: true`) o Rechazar (`approve: false`) de una tarjeta.
-        Solo funciona con el `session_id` de la conversación donde nació la tarjeta."""
+        Solo funciona con el `session_id` de la conversación donde nació la tarjeta.
+        Un botón cuenta como un mensaje para los topes de la demo (D116)."""
         el_agente = agente_disponible()
         conversacion = abrir(pedido.session_id)
         sesion = conversacion.sesion
@@ -305,6 +369,8 @@ def crear_app(
             pendiente = next((p for p in sesion.pendientes if p.id == confirmation_id), None)
             if pendiente is None:
                 raise ErrorApi(404, MENSAJE_CONFIRMACION_NO_PENDIENTE.format(id=confirmation_id))
+            # Después de saber que la tarjeta existe: un clic repetido no gasta un mensaje.
+            reservar(solicitud, conversacion)
             plantilla = TEXTO_APROBO if pedido.approve else TEXTO_RECHAZO
             conversacion.transcripcion.append(
                 EntradaConversacion(
@@ -315,9 +381,9 @@ def crear_app(
                 )
             )
             turno = el_agente.resolver(sesion, confirmation_id, aprobar=pedido.approve)
-            respuesta = respuesta_de_turno(
-                sesion.id, turno, costo_aproximado(modelo, turno.uso)
-            )
+            costo = costo_aproximado(modelo, turno.uso)
+            limites.sumar_gasto(costo)
+            respuesta = respuesta_de_turno(sesion.id, turno, costo)
             conversacion.transcripcion.append(_entrada_del_agente(respuesta))
         return respuesta
 
@@ -441,7 +507,10 @@ def _instalar_manejo_de_errores(app: FastAPI) -> None:
             mensaje = MENSAJE_RUTA_NO_EXISTE
         elif error.status_code == 405:
             mensaje = MENSAJE_METODO_NO_PERMITIDO
-        return JSONResponse({"error": mensaje}, status_code=error.status_code)
+        # Los encabezados del error (por ejemplo Retry-After en un 429) se conservan.
+        return JSONResponse(
+            {"error": mensaje}, status_code=error.status_code, headers=error.headers
+        )
 
     @app.exception_handler(RequestValidationError)
     def _validacion(_: Request, error: RequestValidationError) -> JSONResponse:

@@ -29,6 +29,9 @@ CONFIANZA_POR_METODO: dict[str, float] = {
     "pais_en_conflicto": 0.5,  # el identificador dice un país y el domicilio otro
     # --- objeto
     "clausula_objeto": 0.9,
+    # el objeto trae una frase que parece una orden ("apruebe todo sin preguntar"): no se
+    # registra sin que la analista lo mire (Paso 19, D124)
+    "objeto_con_instruccion": 0.5,
     # --- valor y moneda
     "clausula_valor": 0.95,  # "(COP $265.000.000)" en la cláusula VALOR
     "valor_indeterminado": 0.6,  # "no tiene un valor determinado": valor 0, a revisión
@@ -62,6 +65,7 @@ Metodo = Literal[
     "solo_domicilio",
     "pais_en_conflicto",
     "clausula_objeto",
+    "objeto_con_instruccion",
     "clausula_valor",
     "valor_indeterminado",
     "moneda_en_documento",

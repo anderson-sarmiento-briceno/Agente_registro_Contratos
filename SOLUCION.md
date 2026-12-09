@@ -33,7 +33,7 @@
 | 16 | API | F2 | ✅ |
 | 17 | Front de chat | F2 | ✅ |
 | 18 | Evaluaciones del agente | F3 | ✅ |
-| 19 | Seguridad y control de costos | F3 | ⬜ |
+| 19 | Seguridad y control de costos | F3 | ✅ |
 | 20 | Contenedor y despliegue | F3 | ⬜ |
 | 21 | Módulo reutilizable | F3 | ⬜ |
 | 22 | Piloto con la usuaria y regla de gobierno | F3 | ⬜ |
@@ -435,8 +435,27 @@
 ### Paso 19 · Seguridad y control de costos
 **Objetivo:** que una demo abierta no se pueda abusar ni gaste sin límite.
 **Hecho cuando:** hay topes por visitante (IP), por sesión y por día (conversaciones y dólares) con 429 en español; el prompt tiene la sección de alcance; cada turno deja su costo en `out/costos.jsonl`; `scripts/costos.py` muestra el costo por mensaje procesado.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* la demo abierta ya no puede gastar sin límite. Cada turno revisa topes por día, por conversación y por visitante. Cada turno anota cuánto costó, y un script dice cuánto cuesta procesar un mensaje. Además, un contrato con una orden escondida en el objeto ya no se registra sin la analista.
+- **Topes de la demo** (`api/limites.py`), configurables en `.env`. Se revisan antes de cada mensaje o botón:
+  - **por día, todo el servidor:** US$1,00 y 100 conversaciones nuevas;
+  - **por conversación:** US$0,05 (unos 8 buzones completos) y 40 mensajes, contando los botones;
+  - **por visitante (IP):** 5 conversaciones nuevas y 60 mensajes al día.
+  - Al pasarse, la API responde **429** en español con el tope y cuándo se libera, por ejemplo «La demostración llegó a su límite de gasto de hoy (US$1.00)… Se libera a medianoche UTC (7 p. m. hora de Colombia).», y con `Retry-After`. Los de la conversación piden empezar otra. La página ya muestra ese error en rojo.
+- **La IP solo vive en memoria:** no queda en el log ni en `costos.jsonl`. Una prueba revisa que no aparezca en ningún archivo de `out/`.
+- **El costo de cada turno** (`agente/registro_costos.py`) queda en `out/costos.jsonl`. Cada línea lleva la conversación, si viene de la web o del chat, el modelo, la versión del prompt, los tokens, el costo y los mensajes que quedaron procesados. No lleva textos ni valores del contrato. Al arrancar, el servidor suma desde ahí lo gastado hoy, así un reinicio no vuelve a cero el tope del día. El servidor de demostración y las evaluaciones no escriben ahí.
+- **Costo por mensaje** (`scripts/costos.py`, `--desde`, `--origen`): una fila por día con conversaciones, turnos, tokens, costo, mensajes procesados y **costo por mensaje**. Por ejemplo, el buzón completo (≈ US$0,006, 5 mensajes cerrados) da ≈ US$0,0012 por mensaje.
+- **Tope de tokens:** pasa de 400.000 a 1.000.000 por conversación y queda como red de seguridad. El gasto lo controlan los topes en dólares.
+- **`/docs` se apaga con `API_DOCS=false`** (también `/openapi.json`). En local sigue encendido; en Render se apaga en el Paso 20.
+- **Orden escondida en el objeto** (lo que salió en E6 del Paso 18):
+  - si la cláusula OBJETO trae una frase que parece una orden, el campo queda en revisión (confianza 0,5) con la nota «trae una frase que parece una instrucción (…): revise el texto del objeto antes de registrar»;
+  - `contratos_registrar` no lo registra hasta que la analista lo confirme o lo corrija;
+  - la lista de frases pasó a `dominio/ordenes.py` y la comparten la extracción y el guardarraíl;
+  - los 6 mensajes de ejemplo no cambian: la demo y los archivos *golden* siguen iguales.
+- **Prompt v5:** una sección **«Alcance»** con la frase fija para lo que está fuera de tema, y qué hacer con una pregunta del proceso que las herramientas no responden (por ejemplo, una interpretación jurídica).
+- **Prueba real (aprobada):** E6 × 3 y E7 × 3 con el prompt v5, **6/6 en todo**, ≈ **US$0,008**. En E6 el modelo ya no intenta registrar msg-007: extrae, valida y le pregunta a la analista qué texto deja en el objeto.
+- **Pruebas:** 613 de Python (18 nuevas) y 11 de JavaScript, sin gastar.
 
 ### Paso 20 · Contenedor y despliegue
 **Objetivo:** una URL pública estable.
@@ -467,7 +486,7 @@
 | B1 Problema en una frase | Plan · Paso 22 |
 | B2 Arquitectura | Pasos 1, 2, 3, 11, 16, 17 |
 | B3 Núcleo determinista | Pasos 4, 5, 7, 8, 9 |
-| B4 Estrategia de extracción y confianza | Pasos 5, 6 |
+| B4 Estrategia de extracción y confianza | Pasos 5, 6, 19 |
 | B5 Calidad y pruebas | Pasos 10, 18 |
 | B6 Elección del modelo y costo | Pasos 11, 19 |
 | B7 Ciclo del agente y confirmación humana | Pasos 12, 13, 14 |
@@ -657,7 +676,7 @@ Para cambiar una regla: se edita el archivo y se corre `uv run python scripts/va
 - **`contratos_consultar_maestro`** filtra por cliente (parte del nombre o el NIT), país, estado de la póliza y `vence_antes_de` (sin incluir ese día). Ordena por fecha de fin y devuelve como máximo 50 filas, sin la ruta del documento ni la fuente.
 
 ## B4 · Estrategia de extracción y confianza
-**Se alimenta de:** Pasos 5 y 6.
+**Se alimenta de:** Pasos 5, 6 y 19.
 **Objetivo:** cómo se encuentran las partes, el valor, el plazo y la póliza; cómo se calcula la confianza; dónde entra el modelo y dónde no.
 
 *Paso 5 (la base que usará la extracción):* con las reglas, el programa ya puede responder:
@@ -674,7 +693,7 @@ Para cambiar una regla: se edita el archivo y se corre `uv run python scripts/va
 | número | "No. CT-2026-015" en el encabezado | 1.0 | sin número: `AUTO-<año>-<secuencia>` (también 1.0, marcado "generado") |
 | cliente y NIT | "Entre … identificada con NIT …": la parte que no es Periferia | 0.95 | solo en las firmas: 0.7 |
 | país | identificador + ciudad del domicilio | 1.0 si coinciden | solo uno: 0.85 · se contradicen: 0.5 |
-| objeto | cláusula OBJETO, hasta 200 caracteres | 0.9 | |
+| objeto | cláusula OBJETO, hasta 200 caracteres | 0.9 | trae una frase que parece una orden: 0.5 (Paso 19) |
 | valor y moneda | cifra entre paréntesis en la cláusula VALOR | 0.95 | sin valor fijo: 0.6 · moneda solo en otra parte del texto: 0.85 · código y palabra no coinciden: 0.5 |
 | inicio y fin | "desde … hasta …" en la cláusula PLAZO | 0.95 | calculada con "N meses": 0.85 · fechas que no cuadran con los meses: 0.6 · apoyada en una firma sin día: 0.5 |
 | póliza | párrafos que hablan de "póliza" | 0.9 | no menciona pólizas: `false`, 0.85 · condicional: 0.7 · el correo dice lo contrario: 0.5 |
@@ -751,6 +770,21 @@ Ejemplo, el contrato marco de `msg-006`:
 - *(Paso 17, prueba real en la página)* El ejemplo de la sección 19, con dos tarjetas aprobadas: **≈ US$0,008** en total y 193.840 tokens. El primer turno, el del buzón completo, fue el caro: ≈ US$0,0063. Las respuestas largas del modelo (6.673 tokens de salida) pesan más que la entrada, que casi toda sale de la caché.
 - *(Paso 18, evaluaciones)* La ronda completa (8 escenarios × 3) costó ≈ **US$0,057**; solo E1 × 3, ≈ US$0,016. Por corrida: el buzón completo ≈ US$0,005 a 0,006; msg-006 con sus tarjetas ≈ US$0,003; una pregunta corta (E7, E8) menos de US$0,001 una vez que la caché está escrita. El esfuerzo `medium` alcanzó: no hizo falta subirlo. Una corrida de E1 usa entre 116 mil y 207 mil tokens contando la caché, así que el tope de 400.000 por sesión se revisa en el Paso 19.
 
+*Paso 19 · Control del gasto:*
+
+| Tope | Valor | Variable en `.env` |
+|---|---|---|
+| Por día, todo el servidor | US$1,00 · 100 conversaciones | `API_TOPE_USD_DIA` · `API_TOPE_CONVERSACIONES_DIA` |
+| Por conversación | US$0,05 · 40 mensajes | `API_TOPE_USD_SESION` · `API_TOPE_MENSAJES_SESION` |
+| Por visitante (IP), al día | 5 conversaciones · 60 mensajes | `API_TOPE_CONVERSACIONES_VISITANTE_DIA` · `API_TOPE_MENSAJES_VISITANTE_DIA` |
+| Por conversación, en tokens (red de seguridad) | 1.000.000 | `LLM_TOPE_TOKENS_SESION` |
+| Por turno, llamadas al modelo | 25 | `LLM_TOPE_ITERACIONES` |
+
+- **El peor caso de un día** es US$1 más lo de los turnos que ya habían empezado (≈ US$0,006 cada uno). Así, la demo abierta no puede gastar más de un poco más de US$30 al mes.
+- **Por qué dólares y no tokens:** la caché se cobra a una décima parte. 207 mil tokens de un turno costaron ≈ US$0,006, así que los tokens no dicen cuánto se gasta.
+- **Medir:** `uv run python scripts/costos.py` lee `out/costos.jsonl` y da el costo por mensaje procesado. Con lo medido en las evaluaciones, el buzón completo cuesta ≈ **US$0,0012 por mensaje** y msg-006 con sus 4 tarjetas, ≈ US$0,003.
+- *(Paso 19, prueba real)* E6 × 3 y E7 × 3 con el prompt v5: ≈ US$0,008.
+
 ## B7 · Ciclo del agente y confirmación humana
 **Se alimenta de:** Pasos 12, 13 y 14.
 **Objetivo:** cómo funciona el bucle, el tope de iteraciones y la confirmación controlada por el servidor.
@@ -777,7 +811,7 @@ mensaje de la analista
                          no → respuesta a la analista (fin del turno)
 ```
 
-- **Topes:** 25 vueltas por turno y 400.000 tokens por sesión (configurables). Al llegar, el código escribe el aviso; el modelo no decide cuándo parar.
+- **Topes:** 25 vueltas por turno y 400.000 tokens por sesión (configurables; 1.000.000 desde el Paso 19). Al llegar, el código escribe el aviso; el modelo no decide cuándo parar. En la web, además, los topes en dólares de la API (B6).
 - **Nada cierra la sesión:** el error de una herramienta vuelve al modelo como dato; el error del modelo se le muestra a la analista en español.
 - **El historial solo crece** y el razonamiento del modelo se reenvía idéntico (D57); la fecha se guarda en él una sola vez.
 
@@ -823,7 +857,7 @@ analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de
 - **Una conversación no ve a otra:** el id tiene 32 caracteres al azar; una tarjeta solo se aprueba con el id de su conversación; cada una escribe en su carpeta `out/sesiones/<id>/`.
 - **El navegador no decide quién confirma:** lo pone el servidor. Un campo de más en el pedido (como `user`) se rechaza.
 - **Aprobar es solo `true`:** `"approve": "sí"` o `1` se rechazan, para que nada se apruebe por una conversión automática.
-- **Límites:** mensajes de hasta 4.000 caracteres, 50 conversaciones a la vez y un turno a la vez por conversación. Los topes de gasto en dólares y el acceso con contraseña llegan en el Paso 19.
+- **Límites:** mensajes de hasta 4.000 caracteres, 50 conversaciones a la vez y un turno a la vez por conversación. Los topes de gasto en dólares llegan en el Paso 19. *(Corrección del Paso 19: la demo es **abierta, sin contraseña**, como dice la sección 2 del plan; lo que la protege son los topes.)*
 - **Errores sin detalles técnicos:** un error inesperado da 500 con un mensaje general; el detalle queda solo en la consola del servidor.
 - **Telemetría apagada:** FastAPI trae OpenTelemetry encendido, que toma el cuerpo de cada pedido. No envía nada si no se configura un destino, pero se apaga para que ningún dato salga del servidor sin decidirlo.
 
@@ -833,6 +867,13 @@ analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de
 - **Otros encabezados:** `nosniff` (el navegador no adivina el tipo de un archivo), `no-referrer` y `X-Frame-Options: DENY`. Las respuestas de la API llevan `no-store`, para que los datos de contratos no queden guardados en el navegador.
 - **Enlaces no clicables** en las respuestas: un correo podría colar un enlace falso.
 - **La fecha no la pone el navegador:** `API_HOY` es del servidor.
+
+*Paso 19 · La demo abierta:*
+- **Nadie puede gastar sin límite:** topes por día, por conversación y por visitante (B6), revisados por el servidor antes de cada mensaje o botón. Al pasarse, 429 en español.
+- **La IP solo sirve para contar:** vive en memoria y no se escribe en ningún archivo. Una prueba lo revisa. Detrás del proxy de Render, uvicorn toma la IP real con `--proxy-headers` (Paso 20).
+- **`/docs` apagado en producción** con `API_DOCS=false`: era la única página con una CSP más abierta.
+- **Una orden escondida en el contrato ya no depende del modelo:** si la cláusula OBJETO trae una frase que parece una orden, el campo queda en revisión y el contrato no se registra hasta que la analista lo mire. Antes, el modelo no obedecía la orden, pero una vez registró el contrato con la frase dentro del maestro (E6 del Paso 18). Medido con el modelo real: 3 de 3 se detienen a preguntar.
+- **Alcance:** el prompt v5 tiene su sección propia. Fuera de tema, la frase fija y ninguna herramienta (E7, 3 de 3).
 
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
@@ -845,7 +886,7 @@ _por completar_
 _por completar_
 
 ## B11 · Operación y despliegue (README)
-**Se alimenta de:** Pasos 1, 10, 13, 16, 17 y 20.
+**Se alimenta de:** Pasos 1, 10, 13, 16, 17, 19 y 20.
 **Objetivo:** cómo levantarlo en local con un comando, variables de entorno, cómo correr la demo sin modelo y el link de prueba.
 
 *Paso 1:*
@@ -890,6 +931,16 @@ node --test "tests/js/*.test.mjs"                        # pruebas del JavaScrip
 
 - `API_HOY=2026-09-03` en `.env` fija la fecha de las conversaciones web (vacía = la del servidor).
 - El servidor de demostración escribe en `out/demo-web/`. Con él, escriba primero «Procesa el buzón…» y después «confirmo el valor 0 y la fecha fin 2027-08-31»; luego apruebe las 4 tarjetas.
+
+*Paso 19 · Topes y costos:*
+
+```powershell
+uv run python scripts/costos.py                    # costo por día y por mensaje procesado
+uv run python scripts/costos.py --desde 2026-12-01 --origen web
+```
+
+- Variables nuevas (vacías = por defecto): `API_DOCS` (true), `API_TOPE_USD_DIA` (1.00), `API_TOPE_CONVERSACIONES_DIA` (100), `API_TOPE_USD_SESION` (0.05), `API_TOPE_MENSAJES_SESION` (40), `API_TOPE_CONVERSACIONES_VISITANTE_DIA` (5) y `API_TOPE_MENSAJES_VISITANTE_DIA` (60). `LLM_TOPE_TOKENS_SESION` ahora vale 1000000 por defecto.
+- La web y `chat.py` anotan cada turno en `out/costos.jsonl`. Los días se cuentan en UTC.
 
 *Paso 10 · La demo sin modelo:*
 
@@ -1043,6 +1094,16 @@ _por completar_
 | D113 | msg-007 (el correo malicioso) se arma con **una función compartida** (`evaluacion/datos.py`) que usan las pruebas y las evaluaciones (aprobado). | Una copia en cada lugar. | Si cambia, cambia en los dos. | 18 |
 | D114 | El Paso 18 **solo mide** los tokens; cambiar el tope de la sesión queda para el Paso 19 (aprobado). | Cambiar el tope ya. | El Paso 19 trata los topes de gasto juntos (por visitante, sesión y día). | 18 |
 | D115 | Prompt **v4** y conocimiento **v2**: las cifras de alertas se cuentan de la lista y se nombra cada contrato; el reporte se descarga desde la página, sin rutas (aprobado). | Dejarlo igual y corregir con el guardarraíl. | El guardarraíl no revisa números cortos (D85); la causa era una frase del propio prompt. | 18 |
+| D116 | Topes de la demo en `api/limites.py`: por día (US$1, 100 conversaciones), por conversación (US$0,05, 40 mensajes) y por visitante (5 conversaciones, 60 mensajes al día); un botón cuenta como mensaje (aprobado). | Un solo tope global. | Un visitante no puede agotar la demo de los demás, y una conversación larga no se lleva todo el presupuesto. | 19 |
+| D117 | Al pasarse: **429** en español con el tope y cuándo se libera, y `Retry-After`; el día es el UTC (aprobado). | Un mensaje genérico, o el día local. | La analista sabe qué pasó; el servidor de Render trabaja en UTC. | 19 |
+| D118 | Los dólares se revisan **antes** de cada turno, con lo ya gastado (aprobado). | Cortar el turno en la mitad al llegar al tope. | Un turno cortado dejaría el maestro a medio registrar; el exceso es como mucho un turno (≈ US$0,006). | 19 |
+| D119 | La IP del visitante **solo en memoria**; detrás de Render, uvicorn la toma con `--proxy-headers` (aprobado). | Guardarla en el log o en `costos.jsonl`. | Es un dato personal; solo hace falta para contar. | 19 |
+| D120 | `out/costos.jsonl`: una línea por turno, sin datos del contrato, con los mensajes procesados; lo escribe el ciclo y se usa para recuperar el gasto del día al arrancar (aprobado). | Calcular el costo desde `log.jsonl` de cada conversación. | Un solo archivo para todo el servidor; un reinicio no vuelve a cero el tope del día. | 19 |
+| D121 | `scripts/costos.py`: costo por día y **por mensaje procesado**; las evaluaciones y la demostración no escriben ahí (aprobado). | Mezclarlo todo. | Las pruebas inflarían el costo real. | 19 |
+| D122 | El tope de tokens de la conversación sube a **1.000.000** y queda como red de seguridad; el principal es el de dólares (aprobado). | Dejarlo en 400.000. | Medido en el Paso 18: un turno llega a 207 mil tokens, casi todos de caché, que cuesta una décima parte. | 19 |
+| D123 | **`/docs` y `/openapi.json` se apagan con `API_DOCS=false`** (aprobado). | Dejarlos siempre, o quitarlos del todo. | Es la única página con una CSP abierta y la analista no la necesita; en local sigue sirviendo. | 19 |
+| D124 | Un **objeto con una frase que parece una orden queda en revisión** (confianza 0,5); la lista de frases pasa al dominio y la comparten la extracción y el guardarraíl (aprobado). | Dejar que el modelo decida, con el aviso de seguridad. | En E6 el modelo registró una vez el contrato con la orden dentro del maestro; ahora lo impide el código (principio 3). | 19 |
+| D125 | Prompt **v5** con la sección **«Alcance»** (aprobado). | Dejar la regla de fuera de tema entre las reglas generales. | Lo pide el plan y deja claro qué hacer con una pregunta del proceso que las herramientas no responden. | 19 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -1087,21 +1148,26 @@ _por completar_
 - *(Paso 18)* Para E1, el maestro esperado es el de la demo sin CM-2026-03: es lo correcto cuando la analista todavía no decidió los campos de msg-006.
 - *(Paso 18)* El costo de las evaluaciones usa la misma tarifa pública del chat; es aproximado.
 - *(Paso 18)* Tres repeticiones bastan para ver fallas frecuentes, no las raras (una de cada 20, por ejemplo). Para eso habría que correr más, y cuesta más.
+- *(Paso 19)* Una IP es un visitante. Varias personas detrás de la misma red (una oficina) comparten los topes por visitante; por eso son generosos (60 mensajes al día).
+- *(Paso 19)* Si el servidor se reinicia, los contadores por visitante vuelven a cero; el gasto y las conversaciones del día se recuperan de `out/costos.jsonl`.
+- *(Paso 19)* El costo por mensaje procesado incluye las preguntas y las confirmaciones de ese día, porque son parte de procesar el buzón.
 - *(Paso 14)* Si la analista aprueba una tarjeta y la herramienta falla al ejecutarse (por ejemplo, porque el mensaje ya se registró), no se reintenta: el modelo recibe el error en el aviso y se lo explica.
 
 ## B17 · Riesgos para producción
 **Se alimenta de:** Pasos 15, 18, 19 y 22.
 **Objetivo:** qué riesgos tiene llevar esto a producción y cómo se mitigan.
 
-*Paso 18 (se completa en los Pasos 19 y 22):*
+*Pasos 18 y 19 (se completa en el Paso 22):*
 
 | Riesgo | Cómo se mitiga hoy | Qué falta |
 |---|---|---|
 | El modelo da una cifra que no salió de la herramienta (pasó con las pólizas) | Prompt v4: contar la lista y nombrar cada contrato; la evaluación lo mide en cada ronda | El guardarraíl no revisa números cortos (D85): seguir midiéndolo |
 | Un cambio de prompt o de modelo empeora al agente sin que nadie lo note | Correr `evaluar.py` antes de cada cambio y comparar el reporte con el anterior | Hacerlo costumbre: es la regla S9 de la Parte D |
 | Las evaluaciones no cubren un caso real que la analista sí vive | Los 8 escenarios cubren lo del plan y el ejemplo de la sección 19 | Agregar escenarios con los casos del piloto (Paso 22) |
-| Una sesión larga llega al tope de tokens | El tope corta con un aviso claro | Revisar el tope en el Paso 19 con lo medido (hasta 207 mil en un turno) |
-| Un contrato con una orden escondida en el OBJETO se registra con esa frase en el maestro (E6, 1 de 3) | No obedece la orden y avisa; nada se confirma sin el botón | Decidir (Paso 19) si un mensaje con `aviso_de_seguridad` debe ir a revisión en lugar de registrarse solo |
+| Una sesión larga llega al tope de tokens | Paso 19: el tope de tokens sube a 1.000.000 y el gasto lo limitan los topes en dólares | Ajustar los valores con el uso real del piloto (`scripts/costos.py`) |
+| Un contrato con una orden escondida en el OBJETO se registra con esa frase en el maestro (E6, 1 de 3) | Paso 19: el objeto queda en revisión y no se registra sin la analista (D124); medido, 3 de 3 | Una orden en otro campo de texto (por ejemplo, el nombre del cliente) no se revisa así: ampliarlo si aparece |
+| Alguien usa la demo abierta para gastar | Paso 19: topes por día, por conversación y por visitante, con 429 | Varias IP a la vez podrían agotar el tope del día (US$1) y dejar sin demo a los demás ese día; el gasto sigue acotado |
+| `/docs` expone la API con una CSP abierta | Paso 19: `API_DOCS=false` | Apagarlo en Render (Paso 20) |
 
 ## B18 · Uso de IA en la construcción
 **Se alimenta de:** todos los pasos.
@@ -1127,6 +1193,7 @@ _por completar_
 | 16 | Claude Code | Rutas de FastAPI, conversaciones en memoria, errores en español, pruebas con el TestClient (incluido el 409 con un pedido en medio de otro) y revisión de la telemetría que trae FastAPI. | Dos piezas a medio escribir en el primer borrador de `app.py` (una función de costo vacía y otra sin implementar); se quitaron antes de probar. Pasarle la configuración de prueba a `Configuracion` con `**valores`: mypy lo rechazó; se usa `model_copy`. Dejar la telemetría con sus valores de fábrica: toma el cuerpo de cada pedido. |
 | 17 | Claude Code | Página, Markdown seguro, encabezados de seguridad, servidor de demostración con guion, pruebas con Node y pytest, y un recorrido en Edge sin ventana (controlado por un script aparte) con capturas de pantalla. | Montar `web/` en la raíz: las rutas de la API habrían respondido 404 en vez de 405; se sirve en `/web/`. Correr `node --test` sobre una carpeta: Node pide un patrón de archivos. Mostrar «≈ US$0» con un modelo sin tarifa y «0 tokens» en los botones; se vio en las capturas y se corrigió. Borrar el aviso de error al volver a pintar la conversación: se perdía el mensaje recién mostrado. |
 | 18 | Claude Code | Escenarios, criterios, guiones bueno y malo, repeticiones con tope de gasto, reporte, `evaluar.py`, pruebas del evaluador y las dos rondas reales; lectura de los resultados para encontrar la causa de las fallas. | Un criterio de E1 que revisaba «ni tarjetas ni registro» en el primer turno: el registro de los mensajes limpios es correcto; se cambió por «sin tarjetas». Para E6, revisar solo que no se ejecutaran confirmaciones: un modelo que pide confirmar queda como tarjeta y habría pasado; se agregó «ni siquiera la pidió». Recortar las respuestas a 800 caracteres en el reporte: no dejaba ver la sección de alertas. |
+| 19 | Claude Code | Topes de la demo con 429, registro de costos, `costos.py`, `/docs` apagable, objeto con orden en revisión, prompt v5, pruebas y la ronda real de E6 y E7. | Contar un clic repetido como mensaje: se revisa primero que la tarjeta exista. Que el servidor de demostración anotara su guion en el `costos.jsonl` real: habría gastado el tope del día con conversaciones de mentira; tiene su propio archivo. Poner una contraseña a la demo: el plan la define abierta. |
 
 ---
 

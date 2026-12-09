@@ -47,9 +47,11 @@ class Configuracion(BaseSettings):
     # detiene y el código explica qué alcanzó a hacer.
     # - Llamadas al modelo en UN turno (procesar el buzón completo pide varias por mensaje).
     llm_tope_iteraciones: Annotated[int, Field(ge=1, le=200)] = 25
-    # - Tokens de TODA la sesión, contando entrada, salida y caché. Es una primera
-    #   estimación: se ajusta con las pruebas reales y en el Paso 19 se suman topes en dólares.
-    llm_tope_tokens_sesion: Annotated[int, Field(ge=1_000)] = 400_000
+    # - Tokens de TODA la sesión, contando entrada, salida y caché. Desde el Paso 19 (D122)
+    #   es una red de seguridad: un solo turno del buzón completo llegó a 207 mil tokens,
+    #   casi todos de caché (que cuesta una décima parte). El gasto real lo controlan los
+    #   topes en dólares de la API (API_TOPE_USD_SESION y API_TOPE_USD_DIA).
+    llm_tope_tokens_sesion: Annotated[int, Field(ge=1_000)] = 1_000_000
 
     # La API (Paso 16, D94 y D98).
     # - Conversaciones abiertas a la vez, en memoria. Si se llena, una nueva recibe 503.
@@ -63,6 +65,21 @@ class Configuracion(BaseSettings):
     #   terminal. Vacía = la fecha del servidor. Sirve para repetir el ejemplo del plan con
     #   2026-09-03. La decide el servidor, nunca el navegador.
     api_hoy: date | None = None
+    # - /docs (la documentación interactiva) encendida o no (D123). Es la única página con una
+    #   CSP más abierta (carga scripts de un CDN): en producción se apaga con API_DOCS=false.
+    api_docs: bool = True
+
+    # Topes de la demo abierta (Paso 19, D116). Al pasarse, la API responde 429 en español.
+    # "Día" es el día UTC: el contador vuelve a cero a medianoche UTC (7 p. m. en Colombia).
+    # - Por visitante (su IP): conversaciones nuevas y mensajes al día (un botón cuenta).
+    api_tope_conversaciones_visitante_dia: Annotated[int, Field(ge=1)] = 5
+    api_tope_mensajes_visitante_dia: Annotated[int, Field(ge=1)] = 60
+    # - Por conversación: mensajes (botones incluidos) y dólares.
+    api_tope_mensajes_sesion: Annotated[int, Field(ge=1)] = 40
+    api_tope_usd_sesion: Annotated[float, Field(gt=0)] = 0.05
+    # - Por día, para todo el servidor: conversaciones nuevas y dólares.
+    api_tope_conversaciones_dia: Annotated[int, Field(ge=1)] = 100
+    api_tope_usd_dia: Annotated[float, Field(gt=0)] = 1.00
 
     @field_validator("anthropic_api_key", "llm_esfuerzo", "api_hoy", mode="before")
     @classmethod
@@ -86,6 +103,13 @@ class Configuracion(BaseSettings):
         "api_max_sesiones",
         "api_minutos_sesion",
         "api_usuario",
+        "api_docs",
+        "api_tope_conversaciones_visitante_dia",
+        "api_tope_mensajes_visitante_dia",
+        "api_tope_mensajes_sesion",
+        "api_tope_usd_sesion",
+        "api_tope_conversaciones_dia",
+        "api_tope_usd_dia",
         mode="before",
     )
     @classmethod

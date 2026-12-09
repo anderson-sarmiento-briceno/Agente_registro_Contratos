@@ -44,6 +44,8 @@ class Conversacion:
     sesion: Sesion
     ultimo_uso: float  # segundos del reloj del almacén (monotónico)
     transcripcion: list[EntradaConversacion] = field(default_factory=list)
+    # Mensajes y botones atendidos, para el tope por conversación (Paso 19, D116).
+    mensajes: int = 0
     # El candado del turno: lo tiene quien está atendiendo un mensaje o un botón.
     _candado: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
