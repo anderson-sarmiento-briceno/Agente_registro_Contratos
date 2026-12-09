@@ -1,0 +1,12 @@
+{
+  "id": "msg-107",
+  "de": "lgomez@periferia-ficticia.com",
+  "para": "contratos@periferia-ficticia.com",
+  "asunto": "Contrato y póliza Hotelera del Caribe",
+  "fecha": "2026-09-03T08:05:00-05:00",
+  "cuerpo": "Buenos días, adjunto el contrato firmado con Hotelera del Caribe y, de una vez, la póliza de cumplimiento que ya expidió la aseguradora. Laura.",
+  "adjuntos": [
+    "contrato.txt",
+    "poliza.txt"
+  ]
+}

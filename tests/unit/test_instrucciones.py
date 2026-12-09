@@ -78,7 +78,7 @@ def test_las_versiones_se_leen_del_encabezado() -> None:
     assert instrucciones.conocimiento.encabezado.version >= 1
     assert instrucciones.version.startswith("prompt v")
     assert "conocimiento v" in instrucciones.version
-    assert "reglas v1" in instrucciones.version
+    assert "reglas v2" in instrucciones.version  # v2: otras_monedas (Paso 22)
 
 
 def test_el_texto_une_las_tres_partes_sin_los_encabezados() -> None:

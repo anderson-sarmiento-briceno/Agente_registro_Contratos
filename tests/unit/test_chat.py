@@ -2,6 +2,7 @@
 chat sin gastar. El chat real solo se corre con aprobación."""
 
 import importlib.util
+import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
@@ -113,6 +114,35 @@ def test_usa_la_carpeta_de_prueba_pedida(chat: ModuleType, raiz_copia: Path) -> 
     falso = ModeloFalso([responde("Hola.")])
     chat.main(["--salida", "out/prueba"], adaptador=falso, leer=_teclado("Hola"), raiz=raiz_copia)
     assert (raiz_copia / "out" / "prueba" / "log.jsonl").exists()
+
+
+def test_con_piloto_trabaja_sobre_el_lote_del_piloto(
+    chat: ModuleType, raiz_copia: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Paso 22: el chat lee piloto/buzon/ (8 mensajes) en out/piloto/chat/, con la fecha
+    # del lote; el costo sigue en out/costos.jsonl del proyecto.
+    shutil.copytree(RAIZ_PROYECTO / "piloto", raiz_copia / "piloto")
+    falso = ModeloFalso([pide("contratos_leer_buzon"), responde("Hay 8.")])
+    codigo = chat.main(["--piloto"], adaptador=falso, leer=_teclado("¿Qué hay?"), raiz=raiz_copia)
+    salida = capsys.readouterr().out
+    assert codigo == 0
+    assert "hoy 2026-09-03" in salida
+    assert "Trabaja en out/piloto/chat/out/" in salida
+    assert "8 pendientes" in salida
+    assert (raiz_copia / "out" / "piloto" / "chat" / "out" / "log.jsonl").exists()
+    # El buzón de ejemplo de la copia no se tocó.
+    assert not (raiz_copia / "out" / "log.jsonl").exists()
+
+
+def test_piloto_no_se_combina_con_salida(
+    chat: ModuleType, raiz_copia: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    codigo = chat.main(
+        ["--piloto", "--salida", "out/x"], adaptador=ModeloFalso([]), leer=_teclado(),
+        raiz=raiz_copia,
+    )
+    assert codigo == 1
+    assert "no use --salida" in capsys.readouterr().out
 
 
 def test_las_lineas_vacias_se_ignoran(chat: ModuleType, raiz_copia: Path) -> None:

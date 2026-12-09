@@ -1,0 +1,11 @@
+{
+  "id": "msg-105",
+  "de": "amolina@periferia-ficticia.com",
+  "para": "contratos@periferia-ficticia.com",
+  "asunto": "[ACTA] Universidad del Valle del Río - CT-2026-006 - acta de inicio",
+  "fecha": "2026-09-02T14:50:00-05:00",
+  "cuerpo": "Adjunto el acta de inicio firmada del contrato CT-2026-006 con la Universidad. Andrés.",
+  "adjuntos": [
+    "acta.txt"
+  ]
+}

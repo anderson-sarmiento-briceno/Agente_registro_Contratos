@@ -104,3 +104,78 @@ def test_una_sigla_nueva_se_reconoce_sin_tocar_el_codigo() -> None:
     )
     assert _detectar(texto).tipo == "otro"  # con las siglas de hoy, falta una parte
     assert detectar_documento(texto, [*SIGLAS, "RUT"]).tipo == "contrato"
+
+
+# --- Ajustes del piloto (Paso 22, D141) --------------------------------------------------
+CONTRATO_FIRMADO = (
+    "CONTRATO No. X-1\n" + PARTES + "\nPRIMERA. OBJETO. Soporte.\n"
+    "Para constancia se firma en Cali, a los dos (2) días del mes de agosto de 2026."
+)
+
+
+def test_un_contrato_firmado_sigue_siendo_contrato() -> None:
+    assert _detectar(CONTRATO_FIRMADO).tipo == "contrato"
+
+
+@pytest.mark.parametrize(
+    ("marca", "senal"),
+    [
+        ("BORRADOR - NO FIRMAR\n", "dice «borrador»"),
+        ("Versión para revisión\n", "dice «version para revision»"),
+    ],
+)
+def test_un_borrador_no_es_un_contrato(marca: str, senal: str) -> None:
+    deteccion = _detectar(marca + CONTRATO_FIRMADO)
+    assert deteccion.tipo == "otro"
+    assert deteccion.motivo == (
+        f"es un borrador sin firmar ({senal}): se debe pedir la versión firmada "
+        "(regla de gobierno, punto 4)"
+    )
+
+
+def test_la_firma_en_blanco_no_es_un_contrato() -> None:
+    texto = CONTRATO_FIRMADO.replace("a los dos (2) días", "a los ___ días")
+    assert "la línea de firma está en blanco" in _detectar(texto).motivo
+
+
+def test_borrador_en_una_clausula_no_cuenta() -> None:
+    # Solo las primeras líneas: un contrato firmado puede hablar del "borrador del informe".
+    texto = CONTRATO_FIRMADO.replace("Soporte.", "Soporte y revisión del borrador del informe.")
+    assert _detectar(texto).tipo == "contrato"
+
+
+def test_borrador_en_la_linea_del_titulo_cuenta() -> None:
+    texto = CONTRATO_FIRMADO.replace("CONTRATO No. X-1", "CONTRATO No. X-1 (BORRADOR)")
+    assert "borrador sin firmar" in _detectar(texto).motivo
+
+
+def test_un_otrosi_borrador_tampoco_pasa() -> None:
+    texto = "BORRADOR\nOtrosi No. 2 al contrato No. CT-1\n" + PARTES + " Se modifica el plazo."
+    assert "borrador sin firmar" in _detectar(texto).motivo
+
+
+@pytest.mark.parametrize(
+    ("encabezado", "clase"),
+    [
+        ("ACTA DE INICIO DEL CONTRATO No. CT-1", " de inicio"),
+        ("Acta de liquidación", " de liquidacion"),
+        ("ACTA", ""),
+    ],
+)
+def test_un_acta_se_nombra_como_acta(encabezado: str, clase: str) -> None:
+    deteccion = _detectar(encabezado + "\n" + PARTES)
+    assert deteccion.tipo == "otro"
+    assert deteccion.motivo.startswith(f"es un acta{clase}, no un contrato ni un otrosí")
+
+
+def test_un_identificador_de_otro_pais_se_explica() -> None:
+    texto = (
+        "CONTRATO No. MX-1\nEntre AZTECA S.A. DE C.V., con RFC GLA120315AB1, y PERIFERIA IT "
+        "GROUP S.A.S., NIT 900.123.456-7.\nPRIMERA. OBJETO. Soporte."
+    )
+    assert _detectar(texto).motivo == (
+        "no es un contrato ni un otrosí: identifica a las partes con RFC, un identificador "
+        "de un país que no está configurado en reglas.yaml (sección paises)"
+    )
+    # Si el país se agrega a reglas.yaml con esa sigla, deja de ser "otro país".
+    assert "RFC" not in detectar_documento(texto, [*SIGLAS, "RFC"]).motivo

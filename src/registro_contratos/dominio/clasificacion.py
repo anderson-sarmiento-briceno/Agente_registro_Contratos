@@ -34,7 +34,8 @@ from registro_contratos.dominio.modelos import Clasificacion, FilaMaestro, texto
 from registro_contratos.dominio.reglas import Reglas
 from registro_contratos.dominio.texto import similitud
 
-Coincidencia = Literal["id_contrato", "nit_valor_fechas", "nit_objeto"]
+# "nit_unico" (D141): un otrosí que no dice el número, de un cliente con un solo contrato.
+Coincidencia = Literal["id_contrato", "nit_valor_fechas", "nit_objeto", "nit_unico"]
 
 # Los campos que, si cambian, son una actualización. En este orden se listan las diferencias.
 CAMPOS_COMPARADOS: tuple[str, ...] = (
@@ -102,8 +103,30 @@ def clasificar(
     id_documento = contrato.id_contrato.valor
     encontrada = _buscar_en_maestro(contrato, maestro, reglas)
 
-    # Un otrosí solo se reconoce por el número del contrato que modifica.
-    otrosi_sin_contrato = encontrada is None or encontrada[1] != "id_contrato"
+    # D141: un otrosí que NO dice el número del contrato (el número se generó: AUTO-…).
+    # Si el cliente tiene un solo contrato en el maestro, es ese; si tiene varios, no se
+    # adivina: se rechaza con los candidatos, para pedirle el número al comercial.
+    sin_numero = contrato.id_contrato.metodo == "generado"
+    if contrato.tipo_documento == "otrosi" and sin_numero and encontrada is None:
+        del_cliente = _filas_del_cliente(contrato, maestro)
+        if len(del_cliente) > 1:
+            ids = ", ".join(fila.id_contrato for fila in del_cliente)
+            return rechazar(
+                contrato.mensaje_id,
+                f"es un otrosí que no dice el número del contrato, y el cliente tiene varios "
+                f"en el maestro ({ids}): pida el número al comercial (RN2)",
+                id_documento,
+            )
+        if del_cliente:
+            encontrada = (
+                del_cliente[0],
+                "nit_unico",
+                "como el único contrato del cliente (el otrosí no dice el número)",
+            )
+
+    # Un otrosí se reconoce por el número del contrato que modifica (o, sin número, por
+    # ser el único contrato del cliente).
+    otrosi_sin_contrato = encontrada is None or encontrada[1] not in ("id_contrato", "nit_unico")
     if contrato.tipo_documento == "otrosi" and otrosi_sin_contrato:
         return rechazar(
             contrato.mensaje_id,
@@ -133,14 +156,19 @@ def clasificar(
             avisos=avisos,
         )
 
+    sin_otrosi: list[Revision] = []
     if contrato.tipo_documento == "otrosi":
         numero = f" {contrato.numero_otrosi}" if contrato.numero_otrosi else ""
-        motivo = f"es el otrosí{numero} del {fila.id_contrato}, que está en el maestro (RN2)"
+        motivo = f"es el otrosí{numero} del {fila.id_contrato}, que está en el maestro"
+        if coincidencia == "nit_unico":
+            motivo += f" {detalle}"  # que la analista sepa que se dedujo el número
+        motivo += " (RN2)"
         if not diferencias:
             avisos.append("el otrosí no cambia ningún campo del maestro")
     else:
         cambian = ", ".join(d.campo for d in diferencias)
         motivo = f"el {fila.id_contrato} ya está en el maestro {detalle}; cambian: {cambian} (RN2)"
+        sin_otrosi = _valor_cambia_sin_otrosi(contrato, diferencias)
     return Validacion(
         mensaje_id=contrato.mensaje_id,
         clasificacion="actualizacion",
@@ -148,10 +176,31 @@ def clasificar(
         id_contrato=id_documento,
         id_contrato_existente=fila.id_contrato,
         coincidencia=coincidencia,
-        requiere_revision=[*_dudosos(contrato, reglas), *conflictos],
+        requiere_revision=[*_dudosos(contrato, reglas), *conflictos, *sin_otrosi],
         diferencias=diferencias,
         avisos=avisos,
     )
+
+
+def _valor_cambia_sin_otrosi(
+    contrato: ContratoExtraido, diferencias: list[Diferencia]
+) -> list[Revision]:
+    """D141: un CONTRATO (no un otrosí) que cambia el valor de uno que ya está en el
+    maestro suele ser un reenvío de una versión vieja o un error: el valor va a revisión.
+    Un cambio de valor de verdad llega con un otrosí. Si la analista ya confirmó el valor,
+    deja de bloquear (igual que los conflictos)."""
+    if contrato.valor is not None and contrato.valor.metodo == "confirmado_por_persona":
+        return []
+    cambio = next((d for d in diferencias if d.campo == "valor"), None)
+    if cambio is None:
+        return []
+    return [
+        Revision(
+            campo="valor",
+            motivo=f"el documento no es un otrosí y cambia el valor del maestro "
+            f"({cambio.antes} → {cambio.ahora}): confirme que el cambio es real",
+        )
+    ]
 
 
 # --- Buscar el contrato en el maestro ------------------------------------------------

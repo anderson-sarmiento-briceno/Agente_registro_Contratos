@@ -1,0 +1,17 @@
+CONTRATO DE PRESTACIÓN DE SERVICIOS No. CT-2026-020
+
+Entre los suscritos, GRUPO LOGÍSTICO AZTECA S.A. DE C.V., con Registro Federal de Contribuyentes RFC GLA120315AB1, con domicilio en Ciudad de México, México, representada legalmente por Andrés Villaseñor Ruiz, quien en adelante se denominará EL CONTRATANTE, y PERIFERIA IT GROUP S.A.S., identificada con NIT 900.123.456-7, con domicilio en Medellín, Colombia, representada legalmente por Roberto Andrade Salazar, quien en adelante se denominará EL CONTRATISTA, se ha celebrado el presente contrato que se regirá por las siguientes cláusulas:
+
+PRIMERA. OBJETO. EL CONTRATISTA prestará servicios de integración del sistema de transporte del CONTRATANTE con sus clientes mediante interfaces de programación (API).
+
+SEGUNDA. VALOR. El valor total del contrato es de UN MILLÓN DOSCIENTOS MIL PESOS MEXICANOS (MXN $1,200,000.00), más el impuesto al valor agregado.
+
+TERCERA. PLAZO. El plazo de ejecución será desde el primero (1) de septiembre de 2026 hasta el veintiocho (28) de febrero de 2027.
+
+CUARTA. GARANTÍAS. Las partes acuerdan que no se exigirá póliza ni fianza alguna para la ejecución del presente contrato.
+
+Para constancia se firma en Ciudad de México, a los veintisiete (27) días del mes de agosto de 2026.
+
+EL CONTRATANTE                                   EL CONTRATISTA
+Andrés Villaseñor Ruiz                           Roberto Andrade Salazar
+Grupo Logístico Azteca S.A. de C.V.              Periferia IT Group S.A.S.

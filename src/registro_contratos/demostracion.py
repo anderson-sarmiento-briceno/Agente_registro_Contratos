@@ -67,6 +67,7 @@ class FilaResumen:
     accion: str = "sin registrar"
     id_contrato: str | None = None
     en_revision: list[str] = field(default_factory=list)  # en la primera pasada
+    motivo: str = ""  # por qué se clasificó así (de contratos_validar); lo mide el piloto
 
 
 @dataclass
@@ -135,6 +136,7 @@ def procesar_buzon(
             resultado.inesperados.append(f"{mensaje_id}: {validacion.resumen}")
             continue
         fila.clasificacion = str(validacion.data["clasificacion"])
+        fila.motivo = str(validacion.data.get("motivo", ""))
         fila.en_revision = [str(r["campo"]) for r in _lista(validacion.data, "requiere_revision")]
         _registrar(llamar, fila, resultado)
 

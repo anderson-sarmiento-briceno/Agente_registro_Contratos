@@ -119,7 +119,7 @@ def test_los_seis_mensajes_dejan_el_maestro_esperado(ctx: Contexto) -> None:
     assert maestro["CT-2026-016"]["estado_poliza"] == "no_aplica"  # sin póliza
     otrosi = maestro["CT-2026-011"]
     assert (otrosi["valor"], otrosi["fecha_fin"], otrosi["estado_poliza"]) == (
-        "520000.00",
+        "520000",  # sin decimales en cero, como el resto del maestro (D141)
         "2027-11-01",
         "pendiente",  # se amplió el plazo de un contrato con póliza (RN9)
     )
@@ -144,7 +144,7 @@ def test_los_documentos_quedan_archivados_tal_cual(ctx: Contexto) -> None:
 def test_el_otrosi_deja_sus_cambios_en_el_historial(ctx: Contexto) -> None:
     resultado = _registrar(ctx, "msg-003")
     assert resultado["cambios"] == [
-        {"campo": "valor", "antes": "350000", "ahora": "520000.00"},
+        {"campo": "valor", "antes": "350000", "ahora": "520000"},
         {"campo": "fecha_fin", "antes": "2027-05-01", "ahora": "2027-11-01"},
         {"campo": "estado_poliza", "antes": "vigente", "ahora": "pendiente"},
     ]
@@ -254,7 +254,8 @@ def test_sin_aprobacion_la_confirmacion_no_se_guarda(ctx: Contexto) -> None:
     [
         (
             {"campo": "fecha_fin", "decision": "corregir", "valor": "2027-08-31"},
-            "Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); antes «2027-07-31».",
+            "Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); "
+            "el documento decía «2027-07-31».",
         ),
         (
             {"campo": "valor", "decision": "aceptar"},
@@ -272,6 +273,28 @@ def test_la_tarjeta_dice_que_se_va_a_escribir(
     # Armar la tarjeta no confirma nada.
     guardada = leer_extraccion(ctx.ruta_out("extracciones"), "msg-006")
     assert guardada is not None and guardada.confirmaciones == []
+
+
+def test_si_corrige_dos_veces_la_tarjeta_nombra_la_confirmacion_anterior(ctx: Contexto) -> None:
+    """Piloto (Paso 22): el valor que se reemplaza se nombra por su origen. La segunda
+    corrección reemplaza lo que ella misma confirmó, no lo que decía el documento."""
+    _llamar(ctx, "contratos_extraer", mensaje_id="msg-006")
+    _llamar(
+        ctx, "contratos_confirmar_campo",
+        mensaje_id="msg-006", campo="fecha_fin", decision="corregir", valor="2027-08-31",
+    )
+    herramienta = REGISTRO.obtener("contratos_confirmar_campo")
+    assert herramienta is not None
+    argumentos = {
+        "mensaje_id": "msg-006",
+        "campo": "fecha_fin",
+        "decision": "corregir",
+        "valor": "2027-09-30",
+    }
+    assert herramienta.describir(argumentos, ctx).data == (
+        "Se escribirá «2027-09-30» en fecha_fin de CM-2026-03 (msg-006); "
+        "antes se había confirmado «2027-08-31»."
+    )
 
 
 def test_no_hay_tarjeta_para_un_valor_invalido(ctx: Contexto) -> None:

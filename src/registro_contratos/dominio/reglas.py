@@ -80,6 +80,10 @@ class Reglas(BaseModel):
     monedas: dict[Moneda, Palabras]
     tipos_poliza: dict[TipoPoliza, Palabras]
     sufijos_societarios: list[Annotated[str, Field(min_length=1)]]
+    # D141: palabras de monedas que NO se manejan ("pesos mexicanos", "EUR"). Si la
+    # cláusula VALOR nombra una, la extracción da un error claro en vez de confundirla con
+    # una permitida. Vacía por defecto, para que un reglas.yaml viejo siga sirviendo.
+    otras_monedas: list[Annotated[str, Field(min_length=1)]] = []
 
     @model_validator(mode="after")
     def _coherencia(self) -> Self:
@@ -102,6 +106,13 @@ class Reglas(BaseModel):
                         f"que se cruzan ({a.digitos_min}-{a.digitos_max} y "
                         f"{b.digitos_min}-{b.digitos_max})"
                     )
+        # Una palabra no puede ser de una moneda permitida y de una que no se maneja.
+        permitidas = {normalizar(p) for palabras in self.monedas.values() for p in palabras}
+        for palabra in self.otras_monedas:
+            if normalizar(palabra) in permitidas:
+                raise ValueError(
+                    f"otras_monedas incluye «{palabra}», que ya es de una moneda permitida"
+                )
         return self
 
     @property
@@ -171,6 +182,11 @@ def monedas_en_texto(reglas: Reglas, texto: str) -> set[Moneda]:
         for codigo, palabras in reglas.monedas.items()
         if any(_contiene_palabra(texto, palabra) for palabra in palabras)
     }
+
+
+def otras_monedas_en_texto(reglas: Reglas, texto: str) -> list[str]:
+    """Las monedas que NO se manejan y que nombra el texto (D141): ["pesos mexicanos"]."""
+    return [p for p in reglas.otras_monedas if _contiene_palabra(texto, p)]
 
 
 def tipos_poliza_en_texto(reglas: Reglas, texto: str) -> list[TipoPoliza]:

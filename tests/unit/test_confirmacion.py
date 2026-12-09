@@ -219,8 +219,14 @@ def test_un_conflicto_confirmado_ya_no_va_a_revision(reglas: Reglas) -> None:
             "valor": campo(Decimal("250000000"), "clausula_valor"),
         }
     )
+    # D141: además, un contrato (no otrosí) que cambia el valor deja el valor en revisión.
     assert [r.campo for r in clasificar(contrato, maestro, reglas).requiere_revision] == [
-        "nit_cliente"
+        "nit_cliente",
+        "valor",
     ]
     confirmado = _confirmar(contrato, reglas, "nit_cliente")
+    assert [r.campo for r in clasificar(confirmado, maestro, reglas).requiere_revision] == [
+        "valor"
+    ]
+    confirmado = _confirmar(confirmado, reglas, "valor")
     assert clasificar(confirmado, maestro, reglas).requiere_revision == []

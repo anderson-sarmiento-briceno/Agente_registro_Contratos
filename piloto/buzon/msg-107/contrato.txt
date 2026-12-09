@@ -1,0 +1,17 @@
+CONTRATO DE PRESTACIÓN DE SERVICIOS No. CT-2026-021
+
+Entre los suscritos, HOTELERA DEL CARIBE S.A.S., identificada con NIT 806.004.321-9, con domicilio en Cartagena, Colombia, representada legalmente por Sofía Herrera Marín, quien en adelante se denominará EL CONTRATANTE, y PERIFERIA IT GROUP S.A.S., identificada con NIT 900.123.456-7, con domicilio en Medellín, Colombia, representada legalmente por Roberto Andrade Salazar, quien en adelante se denominará EL CONTRATISTA, se ha celebrado el presente contrato que se regirá por las siguientes cláusulas:
+
+PRIMERA. OBJETO. EL CONTRATISTA implementará y dará soporte al sistema de reservas y gestión hotelera (PMS) del CONTRATANTE en sus cuatro hoteles.
+
+SEGUNDA. VALOR. El valor total del presente contrato es de TRESCIENTOS CUARENTA MILLONES DE PESOS M/CTE (COP $340.000.000), IVA incluido.
+
+TERCERA. PLAZO. El plazo de ejecución será desde el primero (1) de septiembre de 2026 hasta el treinta y uno (31) de agosto de 2027.
+
+CUARTA. GARANTÍAS. EL CONTRATISTA constituirá a favor del CONTRATANTE una póliza de cumplimiento por el veinte por ciento (20%) del valor del contrato, con vigencia igual al plazo y cuatro (4) meses más.
+
+Para constancia se firma en Cartagena, a los veintiséis (26) días del mes de agosto de 2026.
+
+EL CONTRATANTE                                   EL CONTRATISTA
+Sofía Herrera Marín                              Roberto Andrade Salazar
+Hotelera del Caribe S.A.S.                       Periferia IT Group S.A.S.

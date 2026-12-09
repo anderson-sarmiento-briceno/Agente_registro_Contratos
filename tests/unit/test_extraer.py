@@ -177,10 +177,26 @@ def test_un_error_del_texto_se_explica(raiz_copia: Path) -> None:
     ruta.write_text(texto, encoding="utf-8")
     ctx = Contexto(raiz=raiz_copia, hoy=HOY)
     resultado = REGISTRO.ejecutar("contratos_extraer", {"mensaje_id": "msg-001"}, ctx)
+    # «EUR» está en otras_monedas de reglas.yaml (D141): se detecta antes que la cifra.
     assert resultado.error == (
-        "contrato.txt de msg-001: la moneda «EUR» no es una de las permitidas "
-        "(COP, USD, PEN, PAB, HNL)"
+        "contrato.txt de msg-001: la cláusula VALOR habla de «EUR», una moneda que no está "
+        "entre las permitidas (COP, USD, PEN, PAB, HNL)"
     )
+
+
+def test_pesos_mexicanos_no_se_leen_como_cop(raiz_copia: Path) -> None:
+    # Piloto (D141): «pesos» es palabra de COP, pero «pesos mexicanos» no son COP. Aunque
+    # la cifra no traiga el código, la extracción se detiene con un error claro.
+    ruta = raiz_copia / "datos/buzon/msg-001/contrato.txt"
+    texto = ruta.read_text(encoding="utf-8").replace(
+        "DOSCIENTOS SESENTA Y CINCO MILLONES DE PESOS M/CTE (COP $265.000.000)",
+        "UN MILLÓN DE PESOS MEXICANOS ($1.000.000)",
+    )
+    ruta.write_text(texto, encoding="utf-8")
+    ctx = Contexto(raiz=raiz_copia, hoy=HOY)
+    resultado = REGISTRO.ejecutar("contratos_extraer", {"mensaje_id": "msg-001"}, ctx)
+    assert resultado.ok is False
+    assert "«pesos mexicanos»" in (resultado.error or "")
 
 
 def test_esta_en_el_registro_unico() -> None:

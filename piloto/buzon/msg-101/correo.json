@@ -1,0 +1,11 @@
+{
+  "id": "msg-101",
+  "de": "lgomez@periferia-ficticia.com",
+  "para": "contratos@periferia-ficticia.com",
+  "asunto": "[CONTRATO] Constructora Andes del Norte - CT-2026-018",
+  "fecha": "2026-09-01T16:40:00-05:00",
+  "cuerpo": "Buenas tardes, envío el contrato firmado con Constructora Andes del Norte. Arranca el 1° de septiembre. Lleva pólizas de cumplimiento y calidad. Saludos, Laura.",
+  "adjuntos": [
+    "contrato.txt"
+  ]
+}

@@ -6,7 +6,7 @@
 #   Si algo quedó mal escrito, el reporte dice qué y dónde.
 # - Las palabras se comparan sin importar mayúsculas ni tildes ("Dólares" = "dolares").
 
-version: 1
+version: 2  # 2: otras_monedas (Paso 22)
 
 # --- Umbrales ------------------------------------------------------------------------
 # Un campo extraído con confianza MENOR a este valor va a revisión de la analista (RN5).
@@ -79,6 +79,23 @@ monedas:
   PEN: [PEN, soles, S/]
   PAB: [PAB, balboas]
   HNL: [HNL, lempiras]
+
+# Monedas que NO se manejan. Si la cláusula VALOR nombra una de estas, la extracción da un
+# error claro. Hacen falta porque "pesos" es palabra de COP: sin esta lista, "pesos
+# mexicanos" se leería como pesos colombianos (piloto, Paso 22).
+otras_monedas:
+  - pesos mexicanos
+  - pesos chilenos
+  - pesos argentinos
+  - pesos uruguayos
+  - pesos dominicanos
+  - MXN
+  - CLP
+  - ARS
+  - EUR
+  - euros
+  - BRL
+  - reales
 
 # --- Tipos de póliza -----------------------------------------------------------------
 # Palabras con las que la cláusula de garantías nombra cada tipo de póliza. Solo se buscan

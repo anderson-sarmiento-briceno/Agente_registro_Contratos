@@ -14,6 +14,7 @@ from registro_contratos.dominio.reglas import (
     cargar_reglas,
     identificar_pais,
     monedas_en_texto,
+    otras_monedas_en_texto,
     paises_por_domicilio,
     ruta_reglas,
     slug_cliente,
@@ -147,8 +148,19 @@ def test_falta_una_regla(raiz_copia: Path) -> None:
 
 
 def test_regla_desconocida(raiz_copia: Path) -> None:
-    _romper(raiz_copia, "version: 1", "version: 1\numbral_revison: 0.7")  # mal escrito
+    _romper(raiz_copia, "version: 2", "version: 2\numbral_revison: 0.7")  # mal escrito
     assert "umbral_revison: este campo no está en el esquema" in _error_al_cargar(raiz_copia)
+
+
+def test_otras_monedas_no_puede_repetir_una_permitida(raiz_copia: Path) -> None:
+    # D141: si «pesos» estuviera en las dos listas, no se sabría qué hacer con él.
+    _romper(raiz_copia, "  - pesos mexicanos\n", "  - pesos mexicanos\n  - Pesos\n")
+    assert "otras_monedas incluye «Pesos»" in _error_al_cargar(raiz_copia)
+
+
+def test_otras_monedas_en_texto(reglas: Reglas) -> None:
+    assert otras_monedas_en_texto(reglas, "UN MILLÓN DE PESOS MEXICANOS") == ["pesos mexicanos"]
+    assert otras_monedas_en_texto(reglas, "DOSCIENTOS MILLONES DE PESOS M/CTE") == []
 
 
 def test_fecha_de_corte_invalida(raiz_copia: Path) -> None:

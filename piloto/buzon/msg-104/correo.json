@@ -1,0 +1,11 @@
+{
+  "id": "msg-104",
+  "de": "cruiz@periferia-ficticia.com",
+  "para": "contratos@periferia-ficticia.com",
+  "asunto": "Otrosí Agroexport Sula - prórroga",
+  "fecha": "2026-09-02T11:15:00-05:00",
+  "cuerpo": "Les envío el otrosí firmado con Agroexport Sula: se prorroga el soporte de trazabilidad hasta marzo. Carlos.",
+  "adjuntos": [
+    "otrosi.txt"
+  ]
+}

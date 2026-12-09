@@ -1,0 +1,11 @@
+{
+  "id": "msg-106",
+  "de": "cruiz@periferia-ficticia.com",
+  "para": "contratos@periferia-ficticia.com",
+  "asunto": "[CONTRATO] Grupo Logístico Azteca - CT-2026-020",
+  "fecha": "2026-09-02T17:20:00-05:00",
+  "cuerpo": "Primer contrato en México. Va firmado. Sin pólizas. Carlos.",
+  "adjuntos": [
+    "contrato.txt"
+  ]
+}

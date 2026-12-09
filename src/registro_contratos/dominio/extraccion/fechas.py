@@ -4,6 +4,7 @@ Formas que se reconocen (sin importar mayúsculas ni tildes):
 - "quince (15) de agosto de 2026"                → 2026-08-15
 - "a los doce (12) días del mes de agosto de 2026" → 2026-08-12
 - "15 de agosto de 2026"                          → 2026-08-15
+- "1° de septiembre de 2026" (o "1º")             → 2026-09-01
 - "en el mes de agosto de 2026" (sin día)         → se reconoce el mes, no se inventa el día
 - "doce (12) meses"                               → un plazo de 12 meses
 
@@ -37,9 +38,12 @@ PATRON_DIA_ENTRE_PARENTESIS = re.compile(
     r"\((?P<dia>\d{1,2})\)\s+(?:DIAS\s+)?(?:DEL\s+MES\s+)?DE\s+(?P<mes>[A-Z]+)\s+DEL?\s+"
     r"(?:ANO\s+)?(?P<anio>\d{4})"
 )
-# "15 DE AGOSTO DE 2026"
+# "15 DE AGOSTO DE 2026", y también "1° DE SEPTIEMBRE DE 2026" (Paso 22, piloto msg-101).
+# El ordinal se escribe con "°" (grado) o con "º" (ordinal); al normalizar, "º" se vuelve
+# la letra "O" ("1º" → "1O"), por eso se aceptan los tres.
 PATRON_DIA_EN_NUMERO = re.compile(
-    r"(?<![\d(])(?P<dia>\d{1,2})\s+DE\s+(?P<mes>[A-Z]+)\s+DEL?\s+(?:ANO\s+)?(?P<anio>\d{4})"
+    r"(?<![\d(])(?P<dia>\d{1,2})(?:°|º|O)?\s+DE\s+(?P<mes>[A-Z]+)\s+DEL?\s+(?:ANO\s+)?"
+    r"(?P<anio>\d{4})"
 )
 # "MES DE AGOSTO DE 2026" (sin día)
 PATRON_MES_SIN_DIA = re.compile(r"\bMES\s+DE\s+(?P<mes>[A-Z]+)\s+DEL?\s+(?:ANO\s+)?(?P<anio>\d{4})")

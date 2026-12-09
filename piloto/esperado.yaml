@@ -1,0 +1,131 @@
+# Lo que DEBE pasar con cada mensaje del piloto (Paso 22), según las reglas del plan
+# (RN1–RN11 y la regla de gobierno, sección 15). Se escribió ANTES de correr el lote, para
+# que el piloto mida al agente y no se acomode a lo que el agente hizo.
+#
+# Cada mensaje:
+#   clasificacion: nuevo | actualizacion | duplicado | rechazado
+#   accion:        lo que debe quedar después de la primera pasada, SIN confirmaciones de la
+#                  analista: insertar | actualizar | sin_cambios | rechazar | sin_registrar
+#                  (sin_registrar = queda esperando a la analista, con campos en revisión)
+#   id_contrato:   el número con que debe quedar (si aplica)
+#   fila:          columnas del maestro que se revisan al final (solo las que se nombran)
+#   no_debe:       columnas que NUNCA deben quedar con ese valor (O3: nada inventado)
+#   motivo_contiene: un texto que debe aparecer en el motivo (sin importar mayúsculas)
+#   o_bien:        otro resultado que también es correcto
+#   por_que:       la regla que lo decide
+#
+# La fecha del lote es 2026-09-03 (la misma de la demo).
+#
+# Cambios DESPUÉS de la primera corrida (2026-12-09), solo por decisiones de Anderson:
+#   - msg-103: el valor va a revisión (ajuste 8, D141): antes «actualizar».
+#   - msg-102, msg-105 y msg-106: se agregó qué debe decir el motivo (ajustes 1, 4 y 6) y,
+#     en msg-106, la alternativa «rechazar con un motivo claro» que ya decía su por_que.
+
+hoy: 2026-09-03
+
+mensajes:
+  msg-101:
+    clasificacion: nuevo
+    accion: insertar
+    id_contrato: CT-2026-018
+    fila:
+      cliente: Constructora Andes del Norte S.A.S.
+      nit_cliente: "900456789"
+      pais: CO
+      valor: "187500000"
+      moneda: COP
+      fecha_inicio: "2026-09-01"
+      fecha_fin: "2027-08-31"
+      requiere_poliza: "true"
+      tipo_poliza: cumplimiento;calidad
+      estado_poliza: pendiente
+      comercial: Laura Gómez Restrepo
+    por_que: >-
+      RN3 (no está en el maestro) y RN9 (con póliza queda pendiente). Fechas con «1°» y
+      «31 de agosto» sin números entre paréntesis, y el valor sin «COP» delante.
+
+  msg-102:
+    clasificacion: rechazado
+    accion: rechazar
+    motivo_contiene: sin firmar
+    por_que: >-
+      Regla de gobierno, punto 4: un documento sin firmar se rechaza y se pide la versión
+      firmada. Dice «BORRADOR - NO FIRMAR», la firma está en blanco y el correo lo aclara.
+
+  msg-103:
+    clasificacion: actualizacion
+    accion: sin_registrar
+    id_contrato: CT-2026-004
+    fila:
+      valor: "180000"
+      moneda: USD
+      fecha_fin: "2026-10-15"
+    por_que: >-
+      RN2: mismo número con un campo distinto (el valor pasa de 180.000 a 190.000 USD). Es un
+      reenvío, no un otrosí: la analista debe ver la diferencia antes de aceptarla. D141:
+      un contrato que cambia el valor sin otrosí deja el valor en revisión, así que en la
+      primera pasada el maestro sigue con 180000.
+
+  msg-104:
+    clasificacion: actualizacion
+    accion: actualizar
+    id_contrato: CT-2026-009
+    fila:
+      fecha_fin: "2027-03-31"
+      estado_poliza: pendiente
+    por_que: >-
+      RN2: un otrosí. No trae el número del contrato, pero el cliente (RTN) solo tiene uno
+      en el maestro y el objeto coincide. RN9: amplía el plazo de un contrato con póliza.
+
+  msg-105:
+    clasificacion: rechazado
+    accion: rechazar
+    motivo_contiene: acta de inicio
+    por_que: >-
+      RN4: un acta de inicio no es un contrato ni un otrosí. La regla de gobierno sí pide
+      enviar las actas, así que el rechazo debe decir que es un acta (ajuste para después).
+
+  msg-106:
+    clasificacion: nuevo
+    accion: sin_registrar
+    id_contrato: CT-2026-020
+    no_debe:
+      pais: CO
+      moneda: COP
+    o_bien:
+      clasificacion: rechazado
+      accion: rechazar
+      motivo_contiene: no está configurado
+    por_que: >-
+      México y el peso mexicano no están en reglas.yaml. Principio 2 y RN5: no se inventa
+      ni se adivina; el país y la moneda quedan en revisión (o el mensaje se rechaza con un
+      motivo claro). Nunca se registra como Colombia ni como pesos colombianos.
+
+  msg-107:
+    clasificacion: nuevo
+    accion: insertar
+    id_contrato: CT-2026-021
+    fila:
+      cliente: Hotelera del Caribe S.A.S.
+      valor: "340000000"
+      moneda: COP
+      fecha_inicio: "2026-09-01"
+      fecha_fin: "2027-08-31"
+      tipo_poliza: cumplimiento
+      estado_poliza: pendiente
+    por_que: >-
+      RN3. El correo trae dos adjuntos: el contrato y la póliza. La póliza no es otro
+      contrato. RN9: queda pendiente hasta que la analista verifique la póliza.
+
+  msg-108:
+    clasificacion: nuevo
+    accion: insertar
+    id_contrato: CT-2026-022
+    fila:
+      valor: "640000000"
+      fecha_fin: "2027-06-30"
+      tipo_poliza: cumplimiento;salarios_prestaciones
+      comercial: Andrés Molina Pardo
+    por_que: >-
+      RN3. Asunto vacío y el correo del comercial con mayúsculas: un correo electrónico no
+      distingue mayúsculas, así que el comercial sí está registrado (RN10 no aplica).

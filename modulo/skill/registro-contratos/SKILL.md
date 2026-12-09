@@ -3,7 +3,7 @@ name: "registro-contratos"
 description: "Conocimiento del proceso de registro de contratos vigentes: qué es el maestro, cómo se clasifica cada mensaje (nuevo, actualización, duplicado, rechazado), qué campos van a revisión, las pólizas y las alertas. Úsala al trabajar con el buzón de contratos o el maestro."
 ---
 
-<!-- Archivo generado por scripts/exportar_modulo.py desde knowledge/registro-contratos.md (versión 2) y config/reglas.yaml (versión 1). No lo edite a mano: cambie la fuente y vuelva a exportar. -->
+<!-- Archivo generado por scripts/exportar_modulo.py desde knowledge/registro-contratos.md (versión 2) y config/reglas.yaml (versión 2). No lo edite a mano: cambie la fuente y vuelva a exportar. -->
 
 # Conocimiento del proceso de registro de contratos
 
@@ -103,7 +103,7 @@ Un mismo contrato puede salir en varias secciones.
 - **Póliza de cumplimiento**: garantiza que el contratista cumpla el contrato. **De calidad**: que el servicio cumpla lo pactado. **De salarios y prestaciones**: el pago al personal. **De responsabilidad civil**: daños a terceros.
 - **Contrato por demanda**: no tiene un valor total fijo; se paga según lo que se pida.
 
-## Valores configurados (config/reglas.yaml, versión 1)
+## Valores configurados (config/reglas.yaml, versión 2)
 
 - Empresa propia: Periferia IT Group S.A.S. (identificador 900123456). En cada contrato, la otra parte es el cliente.
 - Umbral de revisión: un campo con confianza menor a 0.8 va a revisión.

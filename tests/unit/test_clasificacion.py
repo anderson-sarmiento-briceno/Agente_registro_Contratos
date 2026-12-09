@@ -93,6 +93,19 @@ def test_mismo_numero_con_otro_valor_es_actualizacion(
         ("valor", "210000000", "250000000")
     ]
     assert "cambian: valor" in validacion.motivo
+    # D141: un contrato (no otrosí) que cambia el valor deja el valor en revisión.
+    assert [r.campo for r in validacion.requiere_revision] == ["valor"]
+    assert "no es un otrosí" in validacion.requiere_revision[0].motivo
+
+
+def test_un_contrato_que_cambia_solo_la_fecha_no_va_a_revision(
+    reglas: Reglas, maestro: list[FilaMaestro]
+) -> None:
+    # D141 solo toca el valor: otros cambios siguen la RN2 de siempre.
+    contrato = _clinica(reglas, fecha_fin=campo(date(2026, 12, 31), "fecha_explicita"))
+    validacion = clasificar(contrato, maestro, reglas)
+    assert validacion.clasificacion == "actualizacion"
+    assert validacion.requiere_revision == []
 
 
 def test_mismo_nit_y_objeto_parecido_es_actualizacion(
@@ -117,7 +130,7 @@ def test_el_otrosi_es_actualizacion_con_sus_diferencias(
     assert validacion.clasificacion == "actualizacion"
     assert validacion.motivo == "es el otrosí 1 del CT-2026-011, que está en el maestro (RN2)"
     assert [(d.campo, d.antes, d.ahora) for d in validacion.diferencias] == [
-        ("valor", "350000", "520000.00"),
+        ("valor", "350000", "520000"),  # «520,000.00» sin decimales en cero (D141)
         ("fecha_fin", "2027-05-01", "2027-11-01"),
     ]
 
@@ -143,6 +156,32 @@ def test_otrosi_de_un_contrato_que_no_esta_se_rechaza(
     validacion = clasificar(contrato, maestro, reglas)
     assert validacion.clasificacion == "rechazado"
     assert "CT-2026-999, que no está en el maestro" in validacion.motivo
+
+
+def test_otrosi_sin_numero_de_un_cliente_con_un_solo_contrato(
+    reglas: Reglas, maestro: list[FilaMaestro]
+) -> None:
+    # D141 (piloto msg-104): el otrosí no dice el número, pero el cliente (RUC de Minera
+    # Los Andes) tiene un solo contrato en el maestro: es ese.
+    contrato = _extraccion("msg-003", reglas).model_copy(update={"id_contrato": SIN_NUMERO})
+    validacion = clasificar(contrato, maestro, reglas)
+    assert (validacion.clasificacion, validacion.coincidencia) == ("actualizacion", "nit_unico")
+    assert validacion.id_contrato_existente == "CT-2026-011"
+    assert "el único contrato del cliente" in validacion.motivo
+    assert validacion.requiere_revision == []  # el AUTO no es un conflicto
+
+
+def test_otrosi_sin_numero_de_un_cliente_con_varios_contratos_se_rechaza(
+    reglas: Reglas, maestro: list[FilaMaestro]
+) -> None:
+    # Con dos contratos del mismo cliente no se adivina cuál: se pide el número.
+    otro = next(f for f in maestro if f.id_contrato == "CT-2026-011")
+    con_dos = [*maestro, otro.model_copy(update={"id_contrato": "CT-2026-099"})]
+    contrato = _extraccion("msg-003", reglas).model_copy(update={"id_contrato": SIN_NUMERO})
+    validacion = clasificar(contrato, con_dos, reglas)
+    assert validacion.clasificacion == "rechazado"
+    assert "(CT-2026-011, CT-2026-099)" in validacion.motivo
+    assert "pida el número al comercial" in validacion.motivo
 
 
 # --- RN3 · Nuevo ---------------------------------------------------------------------

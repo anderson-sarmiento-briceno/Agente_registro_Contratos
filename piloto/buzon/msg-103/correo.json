@@ -1,0 +1,11 @@
+{
+  "id": "msg-103",
+  "de": "cruiz@periferia-ficticia.com",
+  "para": "contratos@periferia-ficticia.com",
+  "asunto": "RV: contrato Logística del Istmo",
+  "fecha": "2026-09-02T08:30:00-05:00",
+  "cuerpo": "Reenvío el contrato de Logística del Istmo que me pidió facturación. ---------- Mensaje reenviado ---------- De: compras@logistica-istmo-ficticia.com Asunto: contrato firmado. Adjunto contrato firmado.",
+  "adjuntos": [
+    "contrato.txt"
+  ]
+}

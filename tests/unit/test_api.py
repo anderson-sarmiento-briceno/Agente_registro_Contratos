@@ -144,7 +144,8 @@ def test_msg_006_de_punta_a_punta_por_la_api(
     assert isinstance(tarjetas, list)
     assert [t["id"] for t in tarjetas] == ["conf-1", "conf-2", "conf-3", "conf-4"]
     assert tarjetas[2]["card"] == (
-        "Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); antes «2027-07-31»."
+        "Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); "
+        "el documento decía «2027-07-31»."
     )
     assert _herramientas(primero) == [("contratos_extraer", "ok")] + [(CONFIRMAR, "pendiente")] * 4
 

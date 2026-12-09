@@ -15,6 +15,7 @@ Escribir "sí" en el chat no aprueba nada: un mensaje nuevo cancela las tarjetas
 
 Uso:  uv run python scripts/chat.py
       uv run python scripts/chat.py --hoy 2026-09-03 --salida out/prueba --usuario laura
+      uv run python scripts/chat.py --piloto     # el lote del piloto (Paso 22), desde cero
 Para terminar, escriba «salir» (o Ctrl+Z y Enter en Windows).
 """
 
@@ -41,6 +42,7 @@ from registro_contratos.config import RAIZ_PROYECTO, Configuracion
 from registro_contratos.dominio.reglas import ReglasInvalidas
 from registro_contratos.dominio.validacion import describir_error_validacion
 from registro_contratos.herramientas.contexto import CARPETA_SALIDA
+from registro_contratos.piloto import CARPETA_TRABAJO, cargar_esperado, preparar_raiz
 
 PALABRAS_PARA_SALIR = {"salir", "exit", "quit"}
 MARCAS = {
@@ -146,7 +148,22 @@ def main(
         default="analista",
         help="quién trabaja: queda en cada confirmación (por defecto, analista)",
     )
+    lector.add_argument(
+        "--piloto",
+        action="store_true",
+        help="trabaja sobre el lote del piloto (piloto/buzon/) en out/piloto/chat/ (Paso 22)",
+    )
     opciones = lector.parse_args(argumentos)
+    proyecto = raiz  # out/costos.jsonl siempre va en el proyecto, aun con --piloto
+    if opciones.piloto:
+        if opciones.salida is not None:
+            print("--piloto ya elige su carpeta (out/piloto/chat/): no use --salida con él.")
+            return 1
+        # Una raíz de trabajo nueva en cada sesión: el maestro original más el buzón del
+        # piloto (Paso 22). La fecha por defecto es la del lote (piloto/esperado.yaml).
+        esperado = cargar_esperado(raiz)
+        raiz = preparar_raiz(raiz / CARPETA_SALIDA / CARPETA_TRABAJO / "chat", proyecto)
+        opciones.hoy = opciones.hoy or esperado.hoy
     try:
         carpeta = carpeta_salida(raiz, opciones.salida)
     except ValueError as error:
@@ -173,7 +190,7 @@ def main(
     topes = Topes.desde_configuracion(config)
     # El costo de cada turno, en out/costos.jsonl con origen "chat" (Paso 19, D120). Siempre
     # en out/ del proyecto (aunque se use --salida): es el registro de gasto de todo el equipo.
-    costos = RegistroCostos(raiz / CARPETA_SALIDA / ARCHIVO_COSTOS, "chat")
+    costos = RegistroCostos(proyecto / CARPETA_SALIDA / ARCHIVO_COSTOS, "chat")
     agente = Agente(
         adaptador=adaptador, instrucciones=instrucciones, topes=topes, costos=costos
     )
@@ -184,7 +201,7 @@ def main(
         f"Sesión {sesion.id} · {sesion.usuario} · hoy {sesion.hoy} · modelo {adaptador.modelo} · "
         f"{instrucciones.version}"
     )
-    relativa = carpeta.relative_to(raiz.resolve()).as_posix()
+    relativa = carpeta.resolve().relative_to(proyecto.resolve()).as_posix()
     print(
         f"Trabaja en {relativa}/ · topes: {topes.iteraciones} pasos por turno, "
         f"{topes.tokens_sesion} tokens por sesión. Escriba «salir» para terminar."

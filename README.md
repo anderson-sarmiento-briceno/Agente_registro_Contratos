@@ -118,9 +118,10 @@ Luego abra **http://127.0.0.1:8000**.
 |---|---|
 | `uv run python scripts/demo.py` | 🎬 Procesa los 6 mensajes de ejemplo **sin modelo** y deja maestro, historial y alertas en `out/demo/` |
 | `uv run python scripts/servidor_demo.py` | 🖥️ La página del chat con un modelo de mentira que sigue el guion del plan |
-| `uv run pytest` | ✅ 647 pruebas de Python (unitarias, *golden*, API, MCP) |
-| `node --test "tests/js/*.test.mjs"` | ✅ 11 pruebas del JavaScript de la página |
+| `uv run pytest` | ✅ 689 pruebas de Python (unitarias, *golden*, API, MCP) |
+| `node --test "tests/js/*.test.mjs"` | ✅ 15 pruebas del JavaScript de la página |
 | `uv run python scripts/evaluar.py --sin-modelo` | 🧮 El evaluador del agente con guiones fijos |
+| `uv run python scripts/piloto.py` | 🧭 Los 8 mensajes del piloto y sus métricas O1 a O4 |
 
 > [!WARNING]
 > Con el **modelo real** se gastan centavos de dólar: `scripts/chat.py` (chat en la terminal) y `scripts/evaluar.py` (evaluaciones). Un buzón completo cuesta ≈ **US$0,005**. El gasto se consulta con `uv run python scripts/costos.py`.

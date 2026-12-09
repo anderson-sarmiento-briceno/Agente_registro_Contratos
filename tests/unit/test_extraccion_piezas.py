@@ -67,6 +67,8 @@ def test_un_campo_vacio_tiene_confianza_cero() -> None:
         ("15 de agosto de 2026", date(2026, 8, 15)),
         ("primero (1) de setiembre de 2026", date(2026, 9, 1)),  # así se escribe en Perú
         ("diez (10) de marzo del año 2027", date(2027, 3, 10)),
+        ("desde el 1° de septiembre de 2026", date(2026, 9, 1)),  # piloto msg-101 (D141)
+        ("desde el 1º de septiembre de 2026", date(2026, 9, 1)),  # «º» ordinal
     ],
 )
 def test_fechas_en_palabras(texto: str, esperada: date) -> None:
@@ -127,6 +129,15 @@ def test_fin_por_meses(inicio: date, meses: int, fin: date) -> None:
 )
 def test_leer_cifra(texto: str, numero: Decimal) -> None:
     assert leer_cifra(texto) == numero
+
+
+@pytest.mark.parametrize(
+    ("texto", "como_texto"),
+    [("120,000.00", "120000"), ("1.250,50", "1250.50"), ("190000.0", "190000")],
+)
+def test_la_cifra_queda_sin_decimales_en_cero(texto: str, como_texto: str) -> None:
+    # D141: así se escribe en el maestro, igual que el resto de las filas ("520000").
+    assert str(leer_cifra(texto)) == como_texto
 
 
 @pytest.mark.parametrize("texto", ["26.50.000", "1.2345,00"])

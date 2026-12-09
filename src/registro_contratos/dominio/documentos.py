@@ -11,6 +11,17 @@ Las tres señales que se buscan:
 3. CONTENIDO: un contrato tiene cláusula de OBJETO; un otrosí dice que MODIFICA un contrato.
 
 Si falta alguna, el documento es "otro" y se explica qué le faltó (RN4).
+
+Ajustes del piloto (Paso 22, D141):
+- BORRADOR: un contrato u otrosí que se declara borrador ("BORRADOR", "NO FIRMAR",
+  "VERSIÓN PARA REVISIÓN" antes del título o en él) o que tiene la firma en blanco
+  ("a los ___ días") NO está firmado: es "otro" con ese motivo. La regla de gobierno
+  (punto 4) dice que se rechaza y se pide la versión firmada.
+- ACTA: un acta de inicio, de terminación o de liquidación se nombra como acta en el
+  motivo. No cambia el maestro, pero la regla de gobierno pide enviarlas.
+- OTRO PAÍS: si las partes se identifican con un identificador de un país que no está en
+  reglas.yaml (RFC de México, RUT de Chile…), el motivo lo dice, en vez del genérico
+  "no identifica a las partes".
 """
 
 import functools
@@ -41,6 +52,33 @@ SIN_PARTES = "no identifica a las partes (Entre … con NIT, RUC o RTN)"
 SIN_OBJETO = "no tiene cláusula de OBJETO"
 SIN_MODIFICACION = "no dice qué contrato modifica"
 
+# D141 · Borrador: la marca va antes del encabezado o en su misma línea (un contrato
+# firmado puede hablar de "el borrador del informe" en una cláusula, y eso no lo vuelve
+# borrador).
+PATRON_BORRADOR = re.compile(r"\bBORRADOR\b|\bNO FIRMAR\b|\bVERSION PARA REVISION\b")
+# La firma en blanco: la línea de "se firma" con espacios para llenar ("a los ___ días").
+PATRON_FIRMA_EN_BLANCO = re.compile(r"\bSE FIRMA\b[^\n]*_{3,}")
+SIN_FIRMAR = (
+    "es un borrador sin firmar ({senal}): se debe pedir la versión firmada "
+    "(regla de gobierno, punto 4)"
+)
+
+# D141 · Acta: "ACTA DE INICIO", "ACTA DE TERMINACIÓN", "ACTA DE LIQUIDACIÓN"…
+PATRON_ACTA = re.compile(r"^ACTA\b(?:\s+DE\s+(?P<clase>[A-Z]+))?")
+ES_ACTA = (
+    "es un acta{clase}, no un contrato ni un otrosí: no cambia el maestro; se archiva "
+    "con el contrato que menciona"
+)
+
+# D141 · Identificadores tributarios de países que NO están en reglas.yaml. Solo sirven
+# para explicar el rechazo; el país se agrega en reglas.yaml (sección paises) cuando se
+# empiece a trabajar con él.
+IDENTIFICADORES_DE_OTROS_PAISES = ("RFC", "RUT", "CUIT", "RIF", "CNPJ", "NIF", "CIF", "EIN")
+OTRO_PAIS = (
+    "identifica a las partes con {siglas}, un identificador de un país que no está "
+    "configurado en reglas.yaml (sección paises)"
+)
+
 
 @dataclass(frozen=True)
 class Deteccion:
@@ -56,16 +94,20 @@ def detectar_documento(texto: str, siglas: Sequence[str]) -> Deteccion:
     normalizado = normalizar(texto)
     encabezado = _tipo_de_encabezado(normalizado)
     tiene_partes = _identifica_a_las_partes(normalizado, patron_identificador(tuple(siglas)))
+    sin_partes = SIN_PARTES if tiene_partes else _sin_partes(normalizado, siglas)
 
     if encabezado == "contrato":
         tiene_objeto = PATRON_OBJETO.search(normalizado) is not None
         if tiene_partes and tiene_objeto:
-            return Deteccion(
-                "contrato",
-                "es un contrato: tiene encabezado de contrato, identifica a las partes "
-                "y tiene cláusula de OBJETO",
+            return _si_esta_firmado(
+                normalizado,
+                Deteccion(
+                    "contrato",
+                    "es un contrato: tiene encabezado de contrato, identifica a las partes "
+                    "y tiene cláusula de OBJETO",
+                ),
             )
-        return _otro(_faltantes((SIN_PARTES, tiene_partes), (SIN_OBJETO, tiene_objeto)))
+        return _otro(_faltantes((sin_partes, tiene_partes), (SIN_OBJETO, tiene_objeto)))
 
     if encabezado == "otrosi":
         modifica = (
@@ -73,14 +115,71 @@ def detectar_documento(texto: str, siglas: Sequence[str]) -> Deteccion:
             and PATRON_CONTRATO.search(normalizado) is not None
         )
         if tiene_partes and modifica:
-            return Deteccion(
-                "otrosi",
-                "es un otrosí: tiene encabezado de otrosí, identifica a las partes "
-                "y modifica un contrato",
+            return _si_esta_firmado(
+                normalizado,
+                Deteccion(
+                    "otrosi",
+                    "es un otrosí: tiene encabezado de otrosí, identifica a las partes "
+                    "y modifica un contrato",
+                ),
             )
-        return _otro(_faltantes((SIN_PARTES, tiene_partes), (SIN_MODIFICACION, modifica)))
+        return _otro(_faltantes((sin_partes, tiene_partes), (SIN_MODIFICACION, modifica)))
 
-    return _otro([SIN_ENCABEZADO, *_faltantes((SIN_PARTES, tiene_partes))])
+    acta = _clase_de_acta(normalizado)
+    if acta is not None:
+        return Deteccion("otro", ES_ACTA.format(clase=acta))
+    return _otro([SIN_ENCABEZADO, *_faltantes((sin_partes, tiene_partes))])
+
+
+def _si_esta_firmado(normalizado: str, deteccion: Deteccion) -> Deteccion:
+    """D141: un contrato u otrosí que es un borrador, o que tiene la firma en blanco, no
+    está firmado: es "otro" y el motivo dice por qué. Si está firmado, se deja igual."""
+    # La marca se busca ANTES del encabezado ("BORRADOR" arriba del título) o en la misma
+    # línea del encabezado. No más abajo: la cláusula OBJETO puede decir "borrador del
+    # informe" en un contrato firmado.
+    lineas = [linea.strip() for linea in normalizado.splitlines() if linea.strip()]
+    hasta = next(
+        (
+            i
+            for i, linea in enumerate(lineas[:LINEAS_DE_ENCABEZADO])
+            if PATRON_ENCABEZADO.match(linea)
+        ),
+        0,
+    )
+    marca = PATRON_BORRADOR.search("\n".join(lineas[: hasta + 1]))
+    if marca is not None:
+        return Deteccion("otro", SIN_FIRMAR.format(senal=f"dice «{marca.group(0).lower()}»"))
+    if PATRON_FIRMA_EN_BLANCO.search(normalizado):
+        return Deteccion("otro", SIN_FIRMAR.format(senal="la línea de firma está en blanco"))
+    return deteccion
+
+
+def _clase_de_acta(normalizado: str) -> str | None:
+    """D141: " de inicio" si una de las primeras líneas empieza con "ACTA DE INICIO";
+    "" si solo dice "ACTA"; None si no es un acta."""
+    lineas = [linea.strip() for linea in normalizado.splitlines() if linea.strip()]
+    for linea in lineas[:LINEAS_DE_ENCABEZADO]:
+        coincidencia = PATRON_ACTA.match(linea)
+        if coincidencia:
+            clase = coincidencia.group("clase")
+            return f" de {clase.lower()}" if clase else ""
+    return None
+
+
+def _sin_partes(normalizado: str, siglas: Sequence[str]) -> str:
+    """El motivo cuando no se identifican las partes. Si después de "ENTRE" aparece un
+    identificador de un país no configurado (RFC, RUT…), se dice eso (D141)."""
+    configuradas = {normalizar(s) for s in siglas}
+    entre = PATRON_ENTRE.search(normalizado)
+    if entre is None:
+        return SIN_PARTES
+    resto = normalizado[entre.end() :]
+    otras = [
+        sigla
+        for sigla in IDENTIFICADORES_DE_OTROS_PAISES
+        if sigla not in configuradas and re.search(rf"\b{sigla}\b", resto)
+    ]
+    return OTRO_PAIS.format(siglas=", ".join(otras)) if otras else SIN_PARTES
 
 
 def _tipo_de_encabezado(normalizado: str) -> Literal["contrato", "otrosi"] | None:

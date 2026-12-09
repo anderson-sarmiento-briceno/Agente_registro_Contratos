@@ -2,7 +2,7 @@
 
 Cada contrato escribe los números a su manera, y hay que respetarla:
 - "265.000.000"  (punto de miles, Colombia)  → 265000000
-- "120,000.00"   (coma de miles, punto decimal) → 120000.00
+- "120,000.00"   (coma de miles, punto decimal) → 120000 (decimales en cero: se quitan)
 - "1.250,50"     (punto de miles, coma decimal) → 1250.50
 Regla: si hay punto y coma, el ÚLTIMO de los dos es el separador decimal. Si hay solo uno
 y lo siguen grupos de exactamente 3 dígitos, es separador de miles.
@@ -53,9 +53,12 @@ def leer_cifra(texto: str) -> Decimal:
     else:
         limpio = texto
     try:
-        return Decimal(limpio)
+        numero = Decimal(limpio)
     except InvalidOperation as error:
         raise CifraInvalida(f"la cifra «{texto}» no es un número válido") from error
+    # D141: sin decimales cuando son cero ("190,000.00" → 190000), igual que el resto del
+    # maestro. Si hay centavos de verdad ("1.250,50"), se conservan.
+    return numero.quantize(Decimal(1)) if numero == numero.to_integral_value() else numero
 
 
 def _exigir_grupos_de_tres(entero: str, separador: str, original: str) -> None:

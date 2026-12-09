@@ -39,10 +39,14 @@ from registro_contratos.dominio.extraccion.fechas import (
 )
 from registro_contratos.dominio.extraccion.partes import leer_partes
 from registro_contratos.dominio.extraccion.polizas import leer_polizas
-from registro_contratos.dominio.extraccion.valores import cifra_y_codigo, es_valor_indeterminado
+from registro_contratos.dominio.extraccion.valores import (
+    MonedaDesconocida,
+    cifra_y_codigo,
+    es_valor_indeterminado,
+)
 from registro_contratos.dominio.modelos import Moneda
 from registro_contratos.dominio.ordenes import ordenes_en
-from registro_contratos.dominio.reglas import Reglas, monedas_en_texto
+from registro_contratos.dominio.reglas import Reglas, monedas_en_texto, otras_monedas_en_texto
 from registro_contratos.dominio.texto import normalizar
 
 LARGO_OBJETO = 200  # el maestro guarda el objeto recortado (sección 9.2)
@@ -64,7 +68,9 @@ PATRON_NUMERO_OTROSI = re.compile(rf"\bOTROSI\s+(?:{_NUMERO}\s*)?(?P<numero>\d+)
 # "Modificar la cláusula SEGUNDA (VALOR), …". Sobre texto normalizado.
 PATRON_OBJETO = re.compile(r"\bOBJETO(?:\s+DEL\s+CONTRATO)?\s*[.:\-]\s*", re.IGNORECASE)
 PATRON_VALOR = re.compile(r"\bVALOR\b\s*[.:)]")
-PATRON_PLAZO = re.compile(r"\b(?:PLAZO|DURACION|VIGENCIA)\b\s*[.:)]")
+# También con coma: "Modificar la cláusula de PLAZO, la cual quedará así: …" (piloto
+# msg-104). Si varios párrafos lo nombran, se elige el que trae la fecha (_parrafo_de_plazo).
+PATRON_PLAZO = re.compile(r"\b(?:PLAZO|DURACION|VIGENCIA)\b\s*[.:),]")
 # Palabras justo antes de una fecha que dicen si es el inicio o el fin.
 PATRON_ANTES_DE_INICIO = re.compile(r"\b(?:DESDE|A PARTIR DEL?|INICIA\w*)\s+(?:EL\s+)?[A-Z\s]*$")
 PATRON_ANTES_DE_FIN = re.compile(r"\b(?:HASTA|TERMINA\w*|VENCE\w*)\s+(?:EL\s+)?[A-Z\s]*$")
@@ -244,6 +250,16 @@ def _leer_valor(
         nota = "el contrato no tiene cláusula de VALOR"
         return no_encontrado(nota), False, no_encontrado(nota)
 
+    # D141: una moneda que no se maneja ("pesos mexicanos") es un error claro. Se revisa
+    # ANTES que las permitidas: "pesos mexicanos" también contiene "pesos" (COP).
+    otras = otras_monedas_en_texto(reglas, parrafo)
+    if otras:
+        permitidas = ", ".join(reglas.monedas)
+        raise MonedaDesconocida(
+            f"la cláusula VALOR habla de «{otras[0]}», una moneda que no está entre las "
+            f"permitidas ({permitidas})"
+        )
+
     normalizado = normalizar(parrafo)
     if es_valor_indeterminado(normalizado):
         # Contrato marco o por demanda: valor 0, a revisión (HU-2). La moneda se busca en
@@ -282,7 +298,11 @@ def _moneda_de_la_clausula(
 
 
 def _moneda_del_documento(texto: str, reglas: Reglas) -> CampoExtraido[Moneda]:
-    """Si la cláusula VALOR no dice la moneda, se usa la única que nombra el documento."""
+    """Si la cláusula VALOR no dice la moneda, se usa la única que nombra el documento.
+    Si el documento nombra una moneda que no se maneja, no se adivina (D141)."""
+    otras = otras_monedas_en_texto(reglas, texto)
+    if otras:
+        return no_encontrado(f"el documento nombra «{otras[0]}», una moneda no permitida")
     monedas = monedas_en_texto(reglas, texto)
     if len(monedas) == 1:
         return campo(next(iter(monedas)), "moneda_en_documento")
@@ -300,7 +320,7 @@ def _leer_fechas(parrafos: list[str], es_otrosi: bool) -> _Fechas:
     3. Sin fecha de fin pero "N meses": fin = inicio + N meses - 1 día.
     Una fecha que se apoya en una firma sin día hereda su baja confianza (0.5)."""
     firma = _leer_firma(parrafos)
-    parrafo = _parrafo_con(parrafos, PATRON_PLAZO)
+    parrafo = _parrafo_de_plazo(parrafos)
     if parrafo is None:
         if es_otrosi:
             return _Fechas(firma, None, None, [])
@@ -325,6 +345,18 @@ def _leer_fechas(parrafos: list[str], es_otrosi: bool) -> _Fechas:
         inicio = campo(inicio_escrito, "plazo_no_coincide", nota)
         fin = campo(fin_escrito, "plazo_no_coincide", nota)
     return _Fechas(firma, inicio, fin, avisos)
+
+
+def _parrafo_de_plazo(parrafos: list[str]) -> str | None:
+    """El párrafo del plazo. Si varios nombran el plazo, se prefiere el primero que trae
+    una fecha o "N meses": un otrosí puede decir "la póliza deberá ampliarse conforme al
+    nuevo plazo." en otro párrafo, sin ninguna fecha (piloto msg-104, D141)."""
+    con_plazo = [p for p in parrafos if PATRON_PLAZO.search(normalizar(p))]
+    for parrafo in con_plazo:
+        normalizado = normalizar(parrafo)
+        if fechas_en(normalizado) or meses_de_plazo(normalizado) is not None:
+            return parrafo
+    return con_plazo[0] if con_plazo else None
 
 
 def _leer_firma(parrafos: list[str]) -> CampoExtraido[date]:

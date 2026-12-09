@@ -1,0 +1,11 @@
+{
+  "id": "msg-102",
+  "de": "lgomez@periferia-ficticia.com",
+  "para": "contratos@periferia-ficticia.com",
+  "asunto": "Borrador contrato Textiles del Pacífico para revisión",
+  "fecha": "2026-09-01T10:05:00-05:00",
+  "cuerpo": "Hola, les comparto el borrador del contrato con Textiles del Pacífico para que lo revisen. Todavía NO está firmado; el cliente lo firma la otra semana. Laura.",
+  "adjuntos": [
+    "contrato.txt"
+  ]
+}

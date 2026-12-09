@@ -40,7 +40,8 @@ CORREGIR_FIN: dict[str, object] = {
     "valor": "2027-08-31",
 }
 TARJETA_FIN = (
-    "Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); antes «2027-07-31»."
+    "Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); "
+    "el documento decía «2027-07-31»."
 )
 
 

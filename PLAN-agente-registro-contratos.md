@@ -216,9 +216,9 @@ Extraer, clasificar y registrar es trabajo **determinista**: es mejor resolverlo
 | # | Regla |
 |---|---|
 | RN1 | **Duplicado**: mismo `id_contrato` y mismos `valor`, `fecha_inicio` y `fecha_fin`. No se escribe nada; se reporta y el mensaje queda procesado. |
-| RN2 | **Actualización**: mismo `id_contrato` (o mismo `nit_cliente` con el mismo `valor`, `fecha_inicio` y `fecha_fin`, o mismo `nit_cliente` y un `objeto` con similitud ≥ 0.9) y algún campo distinto, o el documento es un otrosí. Se actualiza la fila y el cambio queda en `historial.jsonl`. Si el cliente ya tiene contratos en el maestro pero ninguno coincide, el contrato es nuevo y se avisa para que la analista revise que no sea el mismo. Un otrosí de un contrato que no está en el maestro se **rechaza** con ese motivo. *(Ajustada en el Paso 7: en el maestro el objeto es un título corto y en el contrato un párrafo, así que la similitud sola no reconoce un reenvío.)* |
+| RN2 | **Actualización**: mismo `id_contrato` (o mismo `nit_cliente` con el mismo `valor`, `fecha_inicio` y `fecha_fin`, o mismo `nit_cliente` y un `objeto` con similitud ≥ 0.9) y algún campo distinto, o el documento es un otrosí. Se actualiza la fila y el cambio queda en `historial.jsonl`. Si el cliente ya tiene contratos en el maestro pero ninguno coincide, el contrato es nuevo y se avisa para que la analista revise que no sea el mismo. Un otrosí de un contrato que no está en el maestro se **rechaza** con ese motivo. *(Ajustada en el Paso 7: en el maestro el objeto es un título corto y en el contrato un párrafo, así que la similitud sola no reconoce un reenvío.)* *(Ajustada en el Paso 22, D141: un otrosí sin número se asocia al contrato del cliente si ese cliente tiene uno solo; si tiene varios, se rechaza nombrando los candidatos. Un contrato que no es otrosí y cambia el `valor` deja el valor en revisión: puede ser un error del comercial.)* |
 | RN3 | **Nuevo**: no hay coincidencia. Se inserta. El `id_contrato` es el número tal como aparece en el documento; si no tiene, se genera `AUTO-<año>-<secuencia>`. |
-| RN4 | **Rechazado**: sin adjunto de contrato, o un texto sin partes ni objeto identificables. Se reporta con el motivo. |
+| RN4 | **Rechazado**: sin adjunto de contrato, o un texto sin partes ni objeto identificables. Se reporta con el motivo. *(Ampliada en el Paso 22, D141: también se rechaza un documento sin firmar (dice «BORRADOR» o la firma está en blanco), un acta (el motivo dice qué acta es) y un contrato de un país o con una moneda que no están en `reglas.yaml`.)* |
 | RN5 | Un campo con confianza < 0.8, o en conflicto con el maestro (por ejemplo, el mismo `id_contrato` con otro NIT), va a `requiere_revision`. `contratos_registrar` no escribe hasta que la analista confirme cada uno (HU-4). |
 | RN6 | El maestro de `datos/` es de **solo lectura**. La primera ejecución lo copia a `out/sharepoint/`. |
 | RN7 | Toda ejecución deja un registro en `out/log.jsonl` con `{ts, herramienta, mensaje_id, ok, resumen}`. |
@@ -593,7 +593,7 @@ La documentación OpenAPI se genera sola en `/docs` gracias a FastAPI.
 
 ## 15. Regla de gobierno (propuesta)
 
-Sin esta regla, el agente solo registra lo que le llega, igual que hoy. Es una página para aprobar con la gerencia:
+Sin esta regla, el agente solo registra lo que le llega, igual que hoy. Es una página para aprobar con la gerencia. *(Paso 22: la versión con lo que enseñó el piloto está en B9 de `SOLUCION.md`, pendiente de revisión con la gerencia.)*
 
 | # | Tema | Propuesta |
 |---|---|---|

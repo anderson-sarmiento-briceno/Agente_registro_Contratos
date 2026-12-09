@@ -1,0 +1,19 @@
+BORRADOR - VERSIÓN PARA REVISIÓN - NO FIRMAR
+
+CONTRATO DE PRESTACIÓN DE SERVICIOS No. CT-2026-019
+
+Entre los suscritos, TEXTILES DEL PACÍFICO S.A.S., identificada con NIT 805.012.345-6, con domicilio en Cali, Colombia, representada legalmente por [NOMBRE DEL REPRESENTANTE], quien en adelante se denominará EL CONTRATANTE, y PERIFERIA IT GROUP S.A.S., identificada con NIT 900.123.456-7, con domicilio en Medellín, Colombia, representada legalmente por Roberto Andrade Salazar, quien en adelante se denominará EL CONTRATISTA, se ha celebrado el presente contrato que se regirá por las siguientes cláusulas:
+
+PRIMERA. OBJETO. EL CONTRATISTA prestará el servicio de analítica de datos de producción y tablero de indicadores de planta del CONTRATANTE.
+
+SEGUNDA. VALOR. El valor del presente contrato es de NOVENTA Y SEIS MILLONES DE PESOS M/CTE (COP $96.000.000), IVA incluido.
+
+TERCERA. PLAZO. El plazo de ejecución será desde el quince (15) de septiembre de 2026 hasta el catorce (14) de marzo de 2027.
+
+CUARTA. GARANTÍAS. EL CONTRATISTA constituirá a favor del CONTRATANTE una póliza de cumplimiento por el diez por ciento (10%) del valor del contrato.
+
+Para constancia se firma en Cali, a los ___ días del mes de ________ de 2026.
+
+EL CONTRATANTE                                   EL CONTRATISTA
+______________________                           ______________________
+Textiles del Pacífico S.A.S.                     Periferia IT Group S.A.S.

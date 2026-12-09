@@ -464,17 +464,33 @@ def _aplicar_confirmacion(args: ConfirmarCampoArgs, ctx: Contexto) -> ContratoEx
 
 def _tarjeta_confirmacion(args: ConfirmarCampoArgs, ctx: Contexto) -> str:
     """El texto de la tarjeta que la analista aprueba o rechaza (D76). Por ejemplo:
-    «Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); antes «2027-07-31».»
+    «Se escribirá «2027-08-31» en fecha_fin de CM-2026-03 (msg-006); el documento decía
+    «2027-07-31».»
     Lleva valores del contrato a propósito: la analista tiene que ver qué aprueba. Por eso
-    este texto no va al log."""
+    este texto no va al log.
+
+    El valor que se reemplaza se nombra por su origen (piloto, Paso 22): con «antes «X»» la
+    analista entendía que X estaba en el maestro, cuando X es lo que leyó la extracción."""
     confirmado = _aplicar_confirmacion(args, ctx)
     decision = confirmado.confirmaciones[-1]
     contrato = confirmado.id_contrato.valor or "el contrato"
     donde = f"{args.campo} de {contrato} ({args.mensaje_id})"
     if args.decision == "aceptar":
         return f"Se confirmará «{decision.valor_confirmado}» en {donde}, el valor propuesto."
-    antes = decision.valor_anterior if decision.valor_anterior is not None else "sin valor"
-    return f"Se escribirá «{decision.valor_confirmado}» en {donde}; antes «{antes}»."
+    origen = _origen_del_valor(confirmado)
+    return f"Se escribirá «{decision.valor_confirmado}» en {donde}; {origen}."
+
+
+def _origen_del_valor(confirmado: ContratoExtraido) -> str:
+    """De dónde salía el valor que se reemplaza: del documento o de una confirmación anterior
+    de la misma analista (si corrige dos veces el mismo campo)."""
+    decision = confirmado.confirmaciones[-1]
+    if decision.valor_anterior is None:
+        return "el documento no lo decía"
+    ya_confirmado = any(c.campo == decision.campo for c in confirmado.confirmaciones[:-1])
+    if ya_confirmado:
+        return f"antes se había confirmado «{decision.valor_anterior}»"
+    return f"el documento decía «{decision.valor_anterior}»"
 
 
 @REGISTRO.herramienta(

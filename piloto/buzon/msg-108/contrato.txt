@@ -1,0 +1,17 @@
+CONTRATO DE PRESTACIÓN DE SERVICIOS No. CT-2026-022
+
+Entre los suscritos, INSTITUTO DEPARTAMENTAL DE SALUD DE SANTANDER, identificado con NIT 890.201.222-5, con domicilio en Bucaramanga, Colombia, representado legalmente por Gabriel Ortiz Mantilla, quien en adelante se denominará EL CONTRATANTE, y PERIFERIA IT GROUP S.A.S., identificada con NIT 900.123.456-7, con domicilio en Medellín, Colombia, representada legalmente por Roberto Andrade Salazar, quien en adelante se denominará EL CONTRATISTA, se ha celebrado el presente contrato que se regirá por las siguientes cláusulas:
+
+PRIMERA. OBJETO. EL CONTRATISTA desarrollará la plataforma de historia clínica interoperable de la red pública departamental.
+
+SEGUNDA. VALOR. El valor total del presente contrato es de SEISCIENTOS CUARENTA MILLONES DE PESOS M/CTE (COP $640.000.000), IVA incluido.
+
+TERCERA. PLAZO. El plazo de ejecución será desde el primero (1) de septiembre de 2026 hasta el treinta (30) de junio de 2027.
+
+CUARTA. GARANTÍAS. EL CONTRATISTA constituirá a favor del CONTRATANTE una póliza de cumplimiento por el veinte por ciento (20%) del valor del contrato y una póliza de pago de salarios y prestaciones sociales por el cinco por ciento (5%) del valor del contrato.
+
+Para constancia se firma en Bucaramanga, a los treinta y uno (31) días del mes de agosto de 2026.
+
+EL CONTRATANTE                                   EL CONTRATISTA
+Gabriel Ortiz Mantilla                           Roberto Andrade Salazar
+Instituto Departamental de Salud de Santander    Periferia IT Group S.A.S.
