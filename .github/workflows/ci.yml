@@ -1,7 +1,7 @@
 # Integración continua: en cada push y pull request revisa estilo, tipos y pruebas.
 # Si cualquiera falla, el CI queda en rojo. Desde el Paso 10 también corre demo.py; desde
-# el Paso 17, las pruebas del JavaScript de la página; más adelante, el build de Docker
-# (Paso 20).
+# el Paso 17, las pruebas del JavaScript de la página; desde el Paso 20, el contenedor
+# (job "contenedor": construye la imagen, la arranca sin clave y revisa /api/health).
 name: CI
 
 on:
@@ -45,3 +45,29 @@ jobs:
 
       - name: Pruebas del JavaScript (web/markdown.js)
         run: node --test "tests/js/*.test.mjs"
+
+  contenedor:
+    # D130: si el Dockerfile se rompe, el CI lo avisa antes de que Render falle al desplegar.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construir la imagen
+        run: docker build -t registro-contratos .
+
+      - name: Arrancar el contenedor (sin clave: el servidor abre igual)
+        run: docker run -d --name agente -p 8000:8000 registro-contratos
+
+      - name: Revisar /api/health (hasta 30 s mientras arranca)
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs agente
+          exit 1
+
+      - name: La página responde y /docs está apagado
+        run: |
+          curl -fsS -o /dev/null http://127.0.0.1:8000/
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/docs)" = "404"

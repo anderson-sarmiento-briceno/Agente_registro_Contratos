@@ -1,0 +1,28 @@
+# El contenedor en local con un solo comando (D128):
+#
+#     docker compose up --build
+#
+# y luego abrir http://127.0.0.1:8000. Para detenerlo: Ctrl+C (o "docker compose down").
+#
+# La clave del modelo se lee de .env (el mismo de siempre, que no se sube a git). Sin
+# clave, la página abre igual y el chat responde que el modelo no está disponible.
+services:
+  agente:
+    build: .
+    image: registro-contratos
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # En local sí se deja /docs (la documentación interactiva de la API).
+      API_DOCS: "true"
+    volumes:
+      # out/ en un volumen con nombre: el maestro, el historial, las sesiones y costos.jsonl
+      # sobreviven a "docker compose down" y a reconstruir la imagen. Se borra solo con
+      # "docker compose down -v" (D132).
+      - salida:/app/out
+
+volumes:
+  salida:

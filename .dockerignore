@@ -1,0 +1,29 @@
+# Lo que NO entra a la imagen de Docker (D127). Así la imagen es pequeña y, sobre todo,
+# nunca lleva secretos ni datos generados.
+
+# Secretos: la clave va como variable de entorno (Render) o con env_file (docker compose).
+.env
+.env.*
+!.env.example
+
+# Lo generado por el programa y los entornos locales.
+out/
+.venv/
+**/__pycache__/
+*.pyc
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Lo que no se usa al ejecutar: control de versiones, CI, pruebas, evaluaciones y documentos.
+.git/
+.github/
+tests/
+evals/
+scripts/
+# Solo los de la raíz (PLAN, SOLUCION, README…): "*.md" no entra a las subcarpetas, así que
+# agente/prompt.md, knowledge/ y web/index.html sí llegan a la imagen.
+*.md
+*.html
+.vscode/
+.claude/

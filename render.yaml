@@ -1,0 +1,41 @@
+# Despliegue en Render como "Blueprint" (D129): Render lee este archivo del repositorio,
+# construye el Dockerfile y publica el servicio en una URL https://<nombre>.onrender.com.
+#
+# Plan gratuito: el servicio se duerme tras 15 minutos sin visitas (la primera visita tarda
+# en despertar) y su disco se borra en cada reinicio o despliegue (D132): se pierden out/,
+# las conversaciones y costos.jsonl, y el tope de dólares del día vuelve a cero.
+services:
+  - type: web
+    name: registro-contratos
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # La clave NO está aquí: "sync: false" hace que Render la pida en su panel al crear el
+      # servicio. Se escribe allí, nunca en este archivo ni en el chat.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: LLM_MODELO
+        value: claude-haiku-5-5
+      # La documentación interactiva (/docs) apagada en producción (Paso 19).
+      - key: API_DOCS
+        value: "false"
+      # La fecha del ejemplo del plan: los vencimientos y alertas salen como en la demo.
+      - key: API_HOY
+        value: "2026-09-03"
+      # Topes de la demo abierta (Paso 19). Mismos valores que los de por defecto, escritos
+      # aquí para que se vean y se puedan cambiar sin tocar el código.
+      - key: API_TOPE_USD_DIA
+        value: "1.00"
+      - key: API_TOPE_CONVERSACIONES_DIA
+        value: "100"
+      - key: API_TOPE_USD_SESION
+        value: "0.05"
+      - key: API_TOPE_MENSAJES_SESION
+        value: "40"
+      - key: API_TOPE_CONVERSACIONES_VISITANTE_DIA
+        value: "5"
+      - key: API_TOPE_MENSAJES_VISITANTE_DIA
+        value: "60"
