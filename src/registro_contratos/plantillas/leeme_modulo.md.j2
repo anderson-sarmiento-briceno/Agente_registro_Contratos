@@ -16,7 +16,9 @@ En **Claude** (web o Claude Desktop):
 
 1. **Configuración → Conectores** (en algunas versiones se llama **Plugins**) **→ Agregar conector personalizado**.
 2. **Nombre:** `Registro de Contratos` · **URL:** `{{ en_linea }}/mcp`
-3. **Autenticación:** sin inicio de sesión. No hace falta tocar «Avanzada».
+3. **Método de inicio de sesión:** elige la opción **sin autenticación** («Ninguno»), no «OAuth».
+   Claude puede proponer OAuth y mostrar el aviso «No se pudo detectar el método para iniciar
+   sesión»: es normal, este servidor no pide inicio de sesión. No hace falta encabezado adicional.
 4. Clic en **Agregar**. En un chat nuevo, active el conector en el menú de herramientas y pida, por ejemplo, *«lista los mensajes pendientes del buzón»*.
 
 En **Claude Code**, una sola línea:

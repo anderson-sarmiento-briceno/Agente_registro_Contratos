@@ -83,6 +83,8 @@ def test_la_guia_dice_que_hay_en_linea() -> None:
     # La guía de un minuto: la URL lista para pegar en «Agregar conector personalizado».
     assert "https://registro-contratos-onss.onrender.com/mcp" in texto
     assert "Agregar conector personalizado" in texto
+    # Claude propone OAuth por defecto: la guía dice que se elija «sin autenticación».
+    assert "sin autenticación" in texto
     assert "{{" not in texto  # la plantilla no dejó nada sin llenar
 
 
