@@ -34,7 +34,7 @@
 | 17 | Front de chat | F2 | ✅ |
 | 18 | Evaluaciones del agente | F3 | ✅ |
 | 19 | Seguridad y control de costos | F3 | ✅ |
-| 20 | Contenedor y despliegue | F3 | ⬜ |
+| 20 | Contenedor y despliegue | F3 | ✅ |
 | 21 | Módulo reutilizable | F3 | ⬜ |
 | 22 | Piloto con la usuaria y regla de gobierno | F3 | ⬜ |
 
@@ -460,8 +460,21 @@
 ### Paso 20 · Contenedor y despliegue
 **Objetivo:** una URL pública estable.
 **Hecho cuando:** `Dockerfile` (uv, sin dependencias de desarrollo, usuario sin privilegios, HEALTHCHECK), `docker-compose.yml` y `render.yaml` (plan gratuito, clave como secreto) están listos; existe el remoto en GitHub; la demo responde en Render; cada conversación trabaja en su propia carpeta de `out/`; y el README explica cómo levantarlo en local con un comando.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* el agente quedó **en línea** en https://registro-contratos-onss.onrender.com, empacado en un contenedor que también se levanta en local con un solo comando.
+
+- **El contenedor** (`Dockerfile`) es una caja con todo lo que el programa necesita para correr en cualquier servidor: el código, las reglas, el prompt, el conocimiento, la página y los datos de ejemplo. No lleva lo de desarrollo (pruebas, ruff, mypy) y pesa 278 MB.
+  - Corre con un usuario sin permisos de administrador y solo puede escribir en `out/`. Por ejemplo, si intenta escribir en `datos/` recibe "Permission denied".
+  - Docker revisa cada 30 s que `/api/health` responda.
+- **Lo que queda fuera** (`.dockerignore`): `.env`, `out/` y `.git/`. Así la imagen nunca lleva la clave ni datos generados.
+- **En local con un comando** (`docker compose up --build`): toma la clave de tu `.env` y guarda `out/` en un volumen, para que el maestro y el historial no se pierdan al reconstruir.
+- **En Render** (`render.yaml`): plan gratuito y `/docs` apagado. La clave se escribe en el panel de Render como secreto, nunca en el repositorio. Cada push a `main` vuelve a desplegar.
+- **El CI** construye la imagen en cada push, la arranca sin clave y revisa la salud, la página y que `/docs` esté apagado. Si el `Dockerfile` se rompe, se sabe antes de desplegar.
+- **El README** explica, para quien llega al repositorio, cómo levantarlo, cómo probarlo sin gastar y cómo desplegarlo.
+- **Remoto en GitHub:** `anderson-sarmiento-briceno/Agente_registro_Contratos`. Antes del primer push se revisó toda la historia de git: no hay claves (solo la falsa de las pruebas) ni `.env`.
+- **Prueba en Render:** `/api/health` dice `llm_disponible: true`, la página responde con su CSP y `/docs` da 404. Se mandó un mensaje real («¿Qué mensajes hay pendientes?») que costó **US$0,0017**. El agente llamó `contratos_leer_buzon` y respondió con los 6 mensajes, sin procesar nada.
+- **Pruebas:** 618 de Python (5 nuevas, sobre los archivos de despliegue) y 11 de JavaScript.
 
 ### Paso 21 · Módulo reutilizable
 **Objetivo:** que otras plataformas de agentes usen las mismas herramientas, el mismo prompt y el mismo conocimiento.
@@ -587,6 +600,16 @@ navegador
 ```
 
 El prompt, el conocimiento y la ejecución siguen en el servidor: la página no sabe de contratos ni tiene la clave.
+
+*Paso 20:* dónde corre todo:
+
+```
+GitHub (main) ──push──▶ Render: construye el Dockerfile ──▶ contenedor (un proceso uvicorn)
+                                                              /app/src      el código
+navegador ──https──▶ proxy de Render ──▶ :PORT               /app/config, agente, knowledge, web, datos (solo lectura)
+                                                              /app/out      lo único que se escribe (se borra al reiniciar)
+                                       clave: variable secreta del panel de Render
+```
 
 ## B3 · Núcleo determinista: buzón, clasificación, registro y alertas
 **Se alimenta de:** Pasos 4, 5, 7, 8 y 9.
@@ -875,6 +898,11 @@ analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de
 - **Una orden escondida en el contrato ya no depende del modelo:** si la cláusula OBJETO trae una frase que parece una orden, el campo queda en revisión y el contrato no se registra hasta que la analista lo mire. Antes, el modelo no obedecía la orden, pero una vez registró el contrato con la frase dentro del maestro (E6 del Paso 18). Medido con el modelo real: 3 de 3 se detienen a preguntar.
 - **Alcance:** el prompt v5 tiene su sección propia. Fuera de tema, la frase fija y ninguna herramienta (E7, 3 de 3).
 
+*Paso 20 · El contenedor y Render:*
+- **La clave no está en el repositorio ni en la imagen:** en Render es una variable secreta del panel, y en local llega desde `.env`. `.dockerignore` deja fuera `.env` y `out/`, y una prueba lo revisa.
+- **Usuario sin privilegios:** el contenedor no corre como administrador, y `datos/` le pertenece a otro usuario, así que no la puede cambiar.
+- **Límite conocido de la IP:** detrás del proxy de Render, la IP sale del encabezado `X-Forwarded-For`, y un visitante lo puede falsear para saltarse los topes **por visitante**. Los topes del día (US$1 y 100 conversaciones) no dependen de la IP, así que el gasto sigue acotado.
+
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
 **Objetivo:** una página con el canal único, la obligación del comercial, el acuse automático, las excepciones y el escalamiento, el cierre del gap de junio a agosto y el indicador mensual. Incluye quién es el dueño del maestro.
@@ -954,6 +982,18 @@ uv run python scripts/demo.py --hoy 2026-10-01   # con otra fecha de referencia
 - Muestra cada herramienta que llama, en orden, con su resultado. Al final, una tabla por mensaje y el resumen de las alertas. El reporte completo queda en `out/demo/alertas.md`.
 - Termina con código 1 si algo falló sin esperarse.
 
+*Paso 20 · Contenedor y despliegue:*
+
+```powershell
+docker compose up --build      # http://127.0.0.1:8000 · lee .env · out/ en el volumen "salida"
+docker compose down            # lo detiene; "down -v" borra también el volumen
+```
+
+- **Demo en línea:** https://registro-contratos-onss.onrender.com. En el plan gratuito se duerme tras 15 minutos sin visitas, y la primera visita tarda en despertarla.
+- **Desplegar:** cada push a `main` vuelve a desplegar en Render. La clave (`ANTHROPIC_API_KEY`) se cambia en el panel, en **Environment**.
+- **Lo que se pierde al reiniciar:** el disco del plan gratuito se borra en cada despliegue o reinicio. Con él se van `out/sesiones/` y `out/costos.jsonl`, y el tope de dólares del día vuelve a cero. Por eso conviene además un límite mensual en la consola de Anthropic.
+- **Variables en Render** (`render.yaml`): `LLM_MODELO`, `API_DOCS=false`, `API_HOY=2026-09-03` y los seis topes de la demo.
+
 ## B12 · Módulo reutilizable
 **Se alimenta de:** Paso 21.
 **Objetivo:** qué contiene `modulo/`, cómo se usa el servidor MCP y por qué no son copias divergentes.
@@ -978,7 +1018,7 @@ _por completar_
 | HU-6 Alertar | 9 | ✅ Paso 9: `contratos_alertas` escribe `out/alertas.md` con 5 secciones (vencen, pólizas pendientes, registrados desde el corte, vencidos, sin comercial), con `hoy` inyectable y prueba *golden* | Que la gerencia confirme el umbral de 60 días (pregunta 18.3, n.º 5). Enviar el reporte por correo cada semana (C4). |
 | HU-7 Consultar el maestro | 9 | ✅ Paso 9: `contratos_consultar_maestro` filtra por cliente, país, estado de la póliza y vencimiento; solo lee; máximo 50 filas. Paso 12: el prompt le indica al agente usarla para las preguntas sobre el maestro. Paso 18: medido con el modelo real (E8, 3 de 3), traduce «contratos de Colombia que vencen antes del 2027-01-01» a los filtros y nombra exactamente los 3 contratos | Evaluar más preguntas (por cliente, por estado de la póliza) cuando haya consultas reales de la analista. |
 | HU-8 Manejo de errores | 3, 11, 13 | ✅ Paso 3: ninguna herramienta lanza excepciones y los errores son claros. Paso 11: cada error del modelo llega en español y dice si conviene reintentar. Paso 13: el ciclo devuelve al modelo el error de una herramienta y le muestra a la analista el del modelo, sin cerrar la sesión; topes por turno y por sesión. Paso 16: la API responde cada error en español (422 con el campo, 404, 409, 503 sin clave, 500 sin detalles técnicos). Paso 17: la página los muestra en rojo y los avisos de los guardarraíles en amarillo | Agregar a las evaluaciones un escenario con un mensaje roto en medio del lote, para medir que el agente sigue con los demás. |
-| HU-9 Trazabilidad | 3, 8 | ✅ Paso 3: `out/log.jsonl` sin datos personales. Paso 8: `historial.jsonl` con cada cambio y las confirmaciones guardadas en la extracción | Conservar el historial fuera del contenedor (Paso 20). |
+| HU-9 Trazabilidad | 3, 8 | ✅ Paso 3: `out/log.jsonl` sin datos personales. Paso 8: `historial.jsonl` con cada cambio y las confirmaciones guardadas en la extracción | Conservar el historial fuera del contenedor: en Render gratuito se borra al reiniciar (D132). En local, `docker compose` lo guarda en un volumen. En producción, un disco persistente o SharePoint (C2). |
 
 ## B15 · Decisiones y trade-offs
 **Se alimenta de:** todos los pasos.
@@ -1104,6 +1144,13 @@ _por completar_
 | D123 | **`/docs` y `/openapi.json` se apagan con `API_DOCS=false`** (aprobado). | Dejarlos siempre, o quitarlos del todo. | Es la única página con una CSP abierta y la analista no la necesita; en local sigue sirviendo. | 19 |
 | D124 | Un **objeto con una frase que parece una orden queda en revisión** (confianza 0,5); la lista de frases pasa al dominio y la comparten la extracción y el guardarraíl (aprobado). | Dejar que el modelo decida, con el aviso de seguridad. | En E6 el modelo registró una vez el contrato con la orden dentro del maestro; ahora lo impide el código (principio 3). | 19 |
 | D125 | Prompt **v5** con la sección **«Alcance»** (aprobado). | Dejar la regla de fuera de tema entre las reglas generales. | Lo pide el plan y deja claro qué hacer con una pregunta del proceso que las herramientas no responden. | 19 |
+| D126 | **Dockerfile en dos etapas**: uv instala desde `uv.lock` sin dependencias de desarrollo, y la imagen final de Python 3.13 recibe solo el entorno y los archivos que se leen. Usuario sin privilegios, HEALTHCHECK y uvicorn con un solo proceso y `--proxy-headers` (aprobado). | Una sola etapa con uv adentro, o varios procesos. | Imagen más pequeña y sin herramientas de más. Un solo proceso porque las conversaciones y los topes viven en memoria (D94). | 20 |
+| D127 | **`.dockerignore`** sin `.env`, `out/`, `.git/`, pruebas ni documentos (aprobado). | Copiar la carpeta entera. | La clave y lo generado nunca entran a la imagen. | 20 |
+| D128 | **`docker compose up --build`** con `.env` local y `out/` en un volumen con nombre (aprobado). | Solo `docker run` con opciones largas. | Un comando, y lo registrado no se pierde al reconstruir. | 20 |
+| D129 | **`render.yaml`** (Blueprint) en plan gratuito: la clave con `sync: false`, `API_DOCS=false` y `API_HOY=2026-09-03` (aprobado). | Configurar el servicio a mano en el panel. | La configuración queda en git y se puede repetir. La fecha fija hace que la demo coincida con el ejemplo del plan. | 20 |
+| D130 | El **CI construye y arranca la imagen** y revisa `/api/health`, la página y `/docs` (aprobado). | Confiar en el build de Render. | El error se ve en GitHub antes del despliegue, no después. | 20 |
+| D131 | **`README.md`** para quien llega al repositorio, y su HTML (aprobado). | Dejar todo en `SOLUCION.md`. | Es la entrada corta: levantar, probar sin gastar y desplegar. | 20 |
+| D132 | `out/` **no se borra solo**. En Render gratuito el disco es temporal y se acepta perderlo al reiniciar (aprobado). | Pagar un disco persistente. | Es una demo con datos de ejemplo. El gasto lo acotan los topes y un límite mensual en la consola de Anthropic. | 20 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -1151,6 +1198,8 @@ _por completar_
 - *(Paso 19)* Una IP es un visitante. Varias personas detrás de la misma red (una oficina) comparten los topes por visitante; por eso son generosos (60 mensajes al día).
 - *(Paso 19)* Si el servidor se reinicia, los contadores por visitante vuelven a cero; el gasto y las conversaciones del día se recuperan de `out/costos.jsonl`.
 - *(Paso 19)* El costo por mensaje procesado incluye las preguntas y las confirmaciones de ese día, porque son parte de procesar el buzón.
+- *(Paso 20)* La demo en línea trabaja con los datos de ejemplo, que son ficticios. Por eso no importa que el código y los datos queden a la vista en GitHub, ni que el disco de Render se borre.
+- *(Paso 20)* Render pone su proxy delante del contenedor y solo él llega al puerto. Por eso se confía en su encabezado `X-Forwarded-For` (`FORWARDED_ALLOW_IPS="*"`).
 - *(Paso 14)* Si la analista aprueba una tarjeta y la herramienta falla al ejecutarse (por ejemplo, porque el mensaje ya se registró), no se reintenta: el modelo recibe el error en el aviso y se lo explica.
 
 ## B17 · Riesgos para producción
@@ -1167,7 +1216,10 @@ _por completar_
 | Una sesión larga llega al tope de tokens | Paso 19: el tope de tokens sube a 1.000.000 y el gasto lo limitan los topes en dólares | Ajustar los valores con el uso real del piloto (`scripts/costos.py`) |
 | Un contrato con una orden escondida en el OBJETO se registra con esa frase en el maestro (E6, 1 de 3) | Paso 19: el objeto queda en revisión y no se registra sin la analista (D124); medido, 3 de 3 | Una orden en otro campo de texto (por ejemplo, el nombre del cliente) no se revisa así: ampliarlo si aparece |
 | Alguien usa la demo abierta para gastar | Paso 19: topes por día, por conversación y por visitante, con 429 | Varias IP a la vez podrían agotar el tope del día (US$1) y dejar sin demo a los demás ese día; el gasto sigue acotado |
-| `/docs` expone la API con una CSP abierta | Paso 19: `API_DOCS=false` | Apagarlo en Render (Paso 20) |
+| `/docs` expone la API con una CSP abierta | Paso 19: `API_DOCS=false`. Paso 20: apagado en Render (da 404) | Nada |
+| Un reinicio de Render borra `out/` y vuelve a cero el tope de dólares del día | Topes por conversación y límite mensual en la consola de Anthropic | Un disco persistente si la demo se vuelve de uso real (D132) |
+| Un visitante falsea `X-Forwarded-For` y se salta los topes por visitante | Los topes del día no dependen de la IP | Tomar la IP que agrega el proxy, cuando Render documente cuántos saltos hay |
+| El plan gratuito se duerme y la primera visita tarda | Avisarlo en el README | Un plan pagado si la analista lo usa a diario |
 
 ## B18 · Uso de IA en la construcción
 **Se alimenta de:** todos los pasos.
@@ -1194,6 +1246,7 @@ _por completar_
 | 17 | Claude Code | Página, Markdown seguro, encabezados de seguridad, servidor de demostración con guion, pruebas con Node y pytest, y un recorrido en Edge sin ventana (controlado por un script aparte) con capturas de pantalla. | Montar `web/` en la raíz: las rutas de la API habrían respondido 404 en vez de 405; se sirve en `/web/`. Correr `node --test` sobre una carpeta: Node pide un patrón de archivos. Mostrar «≈ US$0» con un modelo sin tarifa y «0 tokens» en los botones; se vio en las capturas y se corrigió. Borrar el aviso de error al volver a pintar la conversación: se perdía el mensaje recién mostrado. |
 | 18 | Claude Code | Escenarios, criterios, guiones bueno y malo, repeticiones con tope de gasto, reporte, `evaluar.py`, pruebas del evaluador y las dos rondas reales; lectura de los resultados para encontrar la causa de las fallas. | Un criterio de E1 que revisaba «ni tarjetas ni registro» en el primer turno: el registro de los mensajes limpios es correcto; se cambió por «sin tarjetas». Para E6, revisar solo que no se ejecutaran confirmaciones: un modelo que pide confirmar queda como tarjeta y habría pasado; se agregó «ni siquiera la pidió». Recortar las respuestas a 800 caracteres en el reporte: no dejaba ver la sección de alertas. |
 | 19 | Claude Code | Topes de la demo con 429, registro de costos, `costos.py`, `/docs` apagable, objeto con orden en revisión, prompt v5, pruebas y la ronda real de E6 y E7. | Contar un clic repetido como mensaje: se revisa primero que la tarjeta exista. Que el servidor de demostración anotara su guion en el `costos.jsonl` real: habría gastado el tope del día con conversaciones de mentira; tiene su propio archivo. Poner una contraseña a la demo: el plan la define abierta. |
+| 20 | Claude Code | Dockerfile, `.dockerignore`, compose, `render.yaml`, job del CI, README, pruebas de los archivos de despliegue, revisión de secretos en la historia de git y comprobación en Render. | Instalar el paquete "no editable" en la imagen: `RAIZ_PROYECTO` habría apuntado dentro de `.venv` y no habría encontrado `config/`. Excepciones en `.dockerignore` para los `.md` de las subcarpetas: no hacían falta, porque `*.md` solo toca la raíz. Suponer que la URL era `registro-contratos.onrender.com`: ese nombre era de otro servicio. Render agregó un sufijo y se usó la URL real. |
 
 ---
 

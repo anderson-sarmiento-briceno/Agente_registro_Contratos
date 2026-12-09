@@ -5,6 +5,8 @@ Un agente conversacional que lee el buzón de contratos, extrae los datos de cad
 - **La lógica vive en el código, no en el modelo.** El modelo de lenguaje (Claude) solo decide qué herramienta llamar y conversa. La extracción, la clasificación y la escritura del maestro son código determinista y probado.
 - **Nunca se inventa un valor.** Lo dudoso (confianza < 0,8) no se registra hasta que la analista lo aprueba con un botón que controla el servidor.
 
+**Demo en línea:** https://registro-contratos-onss.onrender.com (con datos de ejemplo ficticios; si estuvo un rato sin uso, la primera visita tarda en despertarla).
+
 Más detalle en [el plan](PLAN-agente-registro-contratos.md) (diseño y reglas) y en [la solución](SOLUCION.md) (cómo se construyó, paso a paso).
 
 ## Levantarlo en local con un comando
