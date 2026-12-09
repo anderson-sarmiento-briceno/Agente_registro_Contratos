@@ -743,10 +743,13 @@ def _resumir_alertas(resultado: ResultadoAlertas) -> str:
 @REGISTRO.herramienta(
     nombre="contratos_alertas",
     descripcion=(
-        "Genera el reporte de alertas del maestro (out/alertas.md): contratos que vencen "
-        "pronto, pólizas pendientes, contratos registrados desde la fecha de corte, "
-        "contratos ya vencidos y contratos sin comercial asignado. Usa la copia de trabajo "
-        "del maestro, con lo registrado en esta sesión. Solo lee el maestro."
+        # Sin nombrar la ruta del archivo (Paso 18): el modelo le decía a la analista
+        # "out/alertas.md", que no es donde ella lo ve. El reporte se baja desde la página.
+        "Genera el reporte de alertas del maestro: contratos que vencen pronto, pólizas "
+        "pendientes, contratos registrados desde la fecha de corte, contratos ya vencidos y "
+        "contratos sin comercial asignado. Usa la copia de trabajo del maestro, con lo "
+        "registrado en esta sesión. Solo lee el maestro. El reporte queda listo para que la "
+        "analista lo descargue; no le indiques una ruta de archivo."
     ),
     argumentos=AlertasArgs,
     resumir=_resumir_alertas,

@@ -1,6 +1,6 @@
 ---
-version: 1
-fecha: 2026-12-04
+version: 2
+fecha: 2026-12-09
 ---
 
 # Conocimiento del proceso de registro de contratos
@@ -84,7 +84,7 @@ Para saber si un contrato ya está en el maestro se busca, en este orden: por el
 
 ## Reporte de alertas
 
-`contratos_alertas` genera `out/alertas.md` con cinco secciones:
+`contratos_alertas` genera el reporte de alertas (la analista lo descarga desde la página) con cinco secciones:
 
 1. **Vencen pronto**: contratos que terminan dentro de los días de alerta configurados.
 2. **Pólizas pendientes**: contratos que exigen póliza y no la tienen vigente.

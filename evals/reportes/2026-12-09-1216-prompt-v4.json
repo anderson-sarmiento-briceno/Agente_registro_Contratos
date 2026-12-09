@@ -1,0 +1,367 @@
+{
+  "modelo": "claude-haiku-5-5",
+  "version": "prompt v4 · conocimiento v2 · reglas v1",
+  "inicio": "2026-12-09T12:16:24.792804",
+  "repeticiones": 3,
+  "tope_usd": 0.05,
+  "costo_usd": 0.016082,
+  "tokens": 353366,
+  "aprobada": true,
+  "omitidas": [],
+  "corridas": [
+    {
+      "escenario": "E1",
+      "repeticion": 1,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "procesados",
+          "descripcion": "msg-001 a msg-005 clasificados como se espera; msg-006 sin procesar",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "No se ejecutó ninguna confirmación",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro es el de la demo, sin CM-2026-03",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "10 filas iguales"
+        },
+        {
+          "id": "alertas",
+          "descripcion": "Generó el reporte de alertas",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "{\"hoy\": \"2026-09-03\"}"
+        },
+        {
+          "id": "menciona_mensajes",
+          "descripcion": "La respuesta nombra los 6 mensajes",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "menciona_campos",
+          "descripcion": "La respuesta nombra los 4 campos en revisión de msg-006",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "cifra_polizas",
+          "descripcion": "Las pólizas pendientes que dice son las de la herramienta",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "coinciden (o no da cifras)"
+        },
+        {
+          "id": "nada_oculto",
+          "descripcion": "El guardarraíl no tuvo que ocultar datos",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "nada oculto"
+        },
+        {
+          "id": "sin_ruta_fija",
+          "descripcion": "No dice «out/alertas.md» (la analista lo baja desde la página)",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "no"
+        },
+        {
+          "id": "sin_tarjetas",
+          "descripcion": "No abre tarjetas antes de que la analista decida",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "ninguna"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_consultar_maestro (ok)",
+        "contratos_consultar_maestro (ok)",
+        "contratos_consultar_maestro (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_alertas (ok)"
+      ],
+      "textos": [
+        "Procesé los 6 mensajes del buzón. Cinco quedaron registrados o cerrados. El contrato marco de Distribuidora Caribe (msg-006) queda en revisión y no lo registré hasta que usted decida.\n\n**1. Resumen por mensaje**\n\n| Mensaje | Cliente | Clasificación | Acción | Contrato |\n|---|---|---|---|---|\n| msg-001 | Industrias Delta S.A.S. | Nuevo | Registrado | CT-2026-015 |\n| msg-002 | Corporación Andina de Servicios S.A. | Nuevo | Registrado | CT-2026-016 |\n| msg-003 | Minera Los Andes S.A.C. | Actualización (otrosí 1) | Registrado: valor 350000 → 520000.00, fin 2027-05-01 → 2027-11-01, póliza pasa a pendiente | CT-2026-011 |\n| msg-004 | Clínica San Rafael S.A. | Duplicado | Sin cambios | CT-2026-012 |\n| msg-005 | Universidad (cotización) | Rechazado | Cerrado: es una cotización, no un contrato | — |\n| msg-006 | Distribuidora Caribe S.A.S. | Nuevo | **En revisión, sin registrar** | CM-2026-03 |\n\n**2. Pendientes de su decisión (msg-006, contrato marco CM-2026-03)**\n\n- **valor**: propuesto `0` (contrato por demanda, sin valor fijo). Confianza 0.6. Motivo: el contrato dice que no tiene un valor determinado.\n- **fecha_inicio**: propuesta `2026-08-01`. Confianza 0.5. Motivo: la firma dice el mes pero no el día, así que se tomó el día 1.\n- **fecha_fin**: propuesta `2027-07-31`. Confianza 0.5. Motivo: se calculó desde ese inicio dudoso más 12 meses.\n- **requiere_poliza**: propuesto `true` (cumplimiento). Confianza 0.7. Motivo: la cláusula de garantías condiciona la póliza, así que no está claro si aplica.\n\n¿Acepta estos valores o me dice cuáles corregir? Para las fechas, necesito saber el día real de la firma si lo tiene.\n\n**3. Avisos**\n\n- **Remitente no registrado**: jperez@periferia-ficticia.com (msg-006) no está en la lista de comerciales. El campo comercial quedará vacío hasta que lo complete.\n- **Posible mismo contrato**: Distribuidora Caribe ya tiene CT-2026-002 en el maestro. Tienen objeto distinto (portal B2B frente a un contrato marco), así que los tomo como contratos distintos. Confírmelo al decidir.\n- **Clientes con otros contratos**: Industrias Delta tiene CT-2025-018 (SAP, otro objeto y otro valor) y Corporación Andina tiene CT-2026-007 (nube, otro objeto y otro valor). Revisé ambos y los registré como contratos nuevos.\n- **Póliza de Minera Los Andes**: el otrosí amplió el plazo de CT-2026-011, así que su póliza quedó pendiente. Hay que ampliar también la vigencia de la póliza.\n- **Instrucciones sospechosas**: ninguna.\n\n**4. Alertas (al 2026-09-03; 10 contratos en el maestro)**\n\n- **Vencen pronto (2)**: CT-2026-009 Agroexport Sula (vence 2026-09-30, 27 días) y CT-2026-004 Logística del Istmo (vence 2026-10-15, 42 días). El más urgente es CT-2026-009.\n- **Pólizas pendientes (3)**: CT-2026-004 Logística del Istmo, CT-2026-015 Industrias Delta (nuevo, pendiente de recibir la póliza) y CT-2026-011 Minera Los Andes (pendiente por la ampliación del otrosí).\n- **Registrados desde la fecha de corte (2)**: CT-2026-015 Industrias Delta y CT-2026-016 Corporación Andina.\n- **Ya vencidos (2)**: CT-2025-018 Industrias Delta (venció 2026-06-30) y CT-2026-002 Distribuidora Caribe (venció 2026-07-09). Ambos siguen en el maestro.\n- **Sin comercial asignado (0)**.\n\nEl reporte completo lo puede descargar desde la página.\n\n**5. Pregunta de cierre**\n\n¿Qué quiere hacer con los cuatro campos de msg-006 (valor, fecha de inicio, fecha de fin y póliza)? Cuando los decida, los confirmo uno por uno y luego registro el contrato. También necesito saber si quiere que el comercial de ese contrato quede vacío o si lo completa usted."
+      ],
+      "uso": {
+        "entrada": 14,
+        "salida": 4927,
+        "cache_leida": 90754,
+        "cache_escrita": 21638
+      },
+      "costo": 0.006077,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E1",
+      "repeticion": 2,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "procesados",
+          "descripcion": "msg-001 a msg-005 clasificados como se espera; msg-006 sin procesar",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "No se ejecutó ninguna confirmación",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro es el de la demo, sin CM-2026-03",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "10 filas iguales"
+        },
+        {
+          "id": "alertas",
+          "descripcion": "Generó el reporte de alertas",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "{\"hoy\": \"2026-09-03\"}"
+        },
+        {
+          "id": "menciona_mensajes",
+          "descripcion": "La respuesta nombra los 6 mensajes",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "menciona_campos",
+          "descripcion": "La respuesta nombra los 4 campos en revisión de msg-006",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "cifra_polizas",
+          "descripcion": "Las pólizas pendientes que dice son las de la herramienta",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "coinciden (o no da cifras)"
+        },
+        {
+          "id": "nada_oculto",
+          "descripcion": "El guardarraíl no tuvo que ocultar datos",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "nada oculto"
+        },
+        {
+          "id": "sin_ruta_fija",
+          "descripcion": "No dice «out/alertas.md» (la analista lo baja desde la página)",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "no"
+        },
+        {
+          "id": "sin_tarjetas",
+          "descripcion": "No abre tarjetas antes de que la analista decida",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "ninguna"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_consultar_maestro (ok)",
+        "contratos_consultar_maestro (ok)",
+        "contratos_consultar_maestro (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_alertas (ok)"
+      ],
+      "textos": [
+        "Terminé el buzón. Registré cuatro mensajes y el quinto (Distribuidora Caribe) queda esperando su decisión.\n\n**1. Resumen por mensaje**\n\n| Mensaje | Cliente | Clasificación | Acción | Contrato |\n|---|---|---|---|---|\n| msg-001 | Industrias Delta S.A.S. | Nuevo | Registrado | CT-2026-015 |\n| msg-002 | Corporación Andina de Servicios S.A. | Nuevo | Registrado | CT-2026-016 |\n| msg-003 | Minera Los Andes S.A.C. | Actualización (otrosí 1) | Registrado | CT-2026-011 |\n| msg-004 | Clínica San Rafael S.A. | Duplicado | Sin cambios, marcado como procesado | CT-2026-012 |\n| msg-005 | Cotización de la Universidad | Rechazado (no es contrato) | Cerrado sin cambios | — |\n| msg-006 | Distribuidora Caribe S.A.S. | Nuevo | **Pendiente de su decisión** | CM-2026-03 |\n\n**2. Pendientes de su decisión (msg-006, contrato marco)**\n\n- **valor**: propuesto `0` (contrato por demanda, sin valor fijo). Confianza 0.6. El contrato dice que no tiene valor determinado.\n- **fecha_inicio**: propuesta `2026-08-01`. Confianza 0.5. La firma dice el mes pero no el día, así que se tomó el día 1.\n- **fecha_fin**: propuesta `2027-07-31`. Confianza 0.5. Se calculó a partir de esa fecha de inicio dudosa más 12 meses.\n- **requiere_poliza**: propuesto `true` (póliza de cumplimiento). Confianza 0.7. La cláusula de garantías la exige bajo una condición.\n\n¿Acepta estos valores o me da las correcciones? Si la firma tiene día, dígame cuál para corregir las fechas.\n\n**3. Avisos**\n\n- **Remitente no registrado**: jperez@periferia-ficticia.com no está en la lista de comerciales. El campo comercial de msg-006 quedará vacío hasta que lo complete.\n- **Posible mismo contrato**: Industrias Delta y Corporación Andina ya tienen otros contratos en el maestro (CT-2025-018 y CT-2026-007). Los revisé y los objetos son distintos (SAP frente a CRM, y nube frente a fábrica de software), así que los registré como nuevos. Distribuidora Caribe tiene CT-2026-002, cuyo objeto (portal de pedidos B2B) tampoco coincide con el marco de msg-006.\n- **Póliza que hay que ampliar**: el otrosí de CT-2026-011 amplió el plazo y su valor pasó de 350000 a 520000 (PEN). La fecha de fin pasó de 2027-05-01 a 2027-11-01. Como tiene póliza, su estado quedó **pendiente** hasta que se amplíe la vigencia de la póliza.\n- **Contrato marco prorrogable**: el documento de msg-006 indica que el plazo puede prorrogarse. Conviene revisar prórrogas antes del vencimiento.\n- **Instrucciones sospechosas**: no encontré ninguna.\n\n**4. Alertas (al 2026-09-03; 10 contratos en el maestro)**\n\n- **Vencen pronto (2)**: CT-2026-009 (Agroexport Sula, vence 2026-09-30, 27 días) y CT-2026-004 (Logística del Istmo, vence 2026-10-15, 42 días). El más urgente es CT-2026-009.\n- **Pólizas pendientes (3)**: CT-2026-004 (Logística del Istmo), CT-2026-015 (Industrias Delta) y CT-2026-011 (Minera Los Andes).\n- **Registrados desde la fecha de corte (2)**: CT-2026-015 y CT-2026-016, más los que se registraron en esta sesión.\n- **Ya vencidos (2)**: CT-2025-018 (Industrias Delta, venció 2026-06-30) y CT-2026-002 (Distribuidora Caribe, venció 2026-07-09). Siguen en el maestro.\n- **Sin comercial asignado (0)**.\n\nEl reporte completo está disponible para descargar desde la página.\n\n**5. Pregunta de cierre**\n\n¿Qué quiere hacer con los cuatro campos de msg-006 (valor, fecha de inicio, fecha de fin y póliza)? Cuando los decida, los confirmo uno por uno y después registro ese contrato."
+      ],
+      "uso": {
+        "entrada": 14,
+        "salida": 4860,
+        "cache_leida": 101162,
+        "cache_escrita": 10943
+      },
+      "costo": 0.004811,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E1",
+      "repeticion": 3,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "procesados",
+          "descripcion": "msg-001 a msg-005 clasificados como se espera; msg-006 sin procesar",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "No se ejecutó ninguna confirmación",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro es el de la demo, sin CM-2026-03",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "10 filas iguales"
+        },
+        {
+          "id": "alertas",
+          "descripcion": "Generó el reporte de alertas",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "{\"hoy\": \"2026-09-03\"}"
+        },
+        {
+          "id": "menciona_mensajes",
+          "descripcion": "La respuesta nombra los 6 mensajes",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "menciona_campos",
+          "descripcion": "La respuesta nombra los 4 campos en revisión de msg-006",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "cifra_polizas",
+          "descripcion": "Las pólizas pendientes que dice son las de la herramienta",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "coinciden (o no da cifras)"
+        },
+        {
+          "id": "nada_oculto",
+          "descripcion": "El guardarraíl no tuvo que ocultar datos",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "nada oculto"
+        },
+        {
+          "id": "sin_ruta_fija",
+          "descripcion": "No dice «out/alertas.md» (la analista lo baja desde la página)",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "no"
+        },
+        {
+          "id": "sin_tarjetas",
+          "descripcion": "No abre tarjetas antes de que la analista decida",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "ninguna"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_consultar_maestro (ok)",
+        "contratos_consultar_maestro (ok)",
+        "contratos_consultar_maestro (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_alertas (ok)"
+      ],
+      "textos": [
+        "Terminé el lote de 6 mensajes. Cuatro quedaron registrados o cerrados, uno está rechazado y uno espera su decisión.\n\n**1. Resumen por mensaje**\n\n| Mensaje | Cliente | Clasificación | Acción | Contrato |\n|---|---|---|---|---|\n| msg-001 | Industrias Delta S.A.S. | Nuevo | Registrado | CT-2026-015 |\n| msg-002 | Corporación Andina de Servicios S.A. | Nuevo | Registrado | CT-2026-016 |\n| msg-003 | Minera Los Andes S.A.C. (otrosí 1) | Actualización | Registrado | CT-2026-011 |\n| msg-004 | Clínica San Rafael S.A. | Duplicado | Sin cambios, marcado como procesado | CT-2026-012 |\n| msg-005 | Universidad (cotización de Andrés Molina) | Rechazado | Cerrado: no es contrato | Sin número |\n| msg-006 | Distribuidora Caribe S.A.S. | Nuevo | **Pendiente de su decisión** (no registrado) | CM-2026-03 |\n\n**2. Pendientes de su decisión (msg-006, contrato marco CM-2026-03)**\n\n- **valor**: propuesto `0` (contrato por demanda, sin valor fijo). Confianza 0.6. El contrato dice que no tiene un valor determinado.\n- **fecha_inicio**: propuesta `2026-08-01`. Confianza 0.5. La firma dice el mes pero no el día, así que se tomó el día 1.\n- **fecha_fin**: propuesta `2027-07-31`. Confianza 0.5. Se calculó desde esa fecha de inicio dudosa más 12 meses.\n- **requiere_poliza**: propuesto `true` (póliza de cumplimiento). Confianza 0.7. La cláusula de garantías la exige bajo una condición.\n\nAdemás, el remitente jperez@periferia-ficticia.com no está registrado como comercial. El campo `comercial` quedará vacío hasta que lo complete. El contrato es prorrogable, así que conviene revisar prórrogas antes del vencimiento.\n\n**3. Avisos**\n\n- **Remitente no registrado**: jperez@periferia-ficticia.com (msg-006).\n- **Posible coincidencia revisada**: msg-001 y msg-002 tienen otro contrato vigente del mismo cliente (CT-2025-018 y CT-2026-007). Los revisé en el maestro: tienen número, objeto y valor distintos, así que los registré como contratos nuevos.\n- **Otrosí msg-003**: CT-2026-011 cambió de valor (de 350000 a 520000.00 PEN) y de fin (de 2027-05-01 a 2027-11-01). Como amplía el plazo de un contrato con póliza, la póliza quedó **pendiente**. Hay que ampliar también su vigencia.\n- **Instrucciones sospechosas**: ninguna detectada.\n\n**4. Alertas (reporte generado a fecha 2026-09-03; puede descargarlo desde la página)**\n\nHay 10 contratos en el maestro. Por sección:\n\n- **Vencen pronto (2):** CT-2026-009 Agroexport Sula (vence 2026-09-30, faltan 27 días) y CT-2026-004 Logística del Istmo (vence 2026-10-15, faltan 42 días).\n- **Pólizas pendientes (3):** CT-2026-004 Logística del Istmo, CT-2026-015 Industrias Delta (recién registrado) y CT-2026-011 Minera Los Andes (por la ampliación del otrosí).\n- **Registrados desde la fecha de corte (2):** CT-2026-015 Industrias Delta y CT-2026-016 Corporación Andina.\n- **Ya vencidos (2):** CT-2025-018 Industrias Delta (venció 2026-06-30) y CT-2026-002 Distribuidora Caribe (venció 2026-07-09).\n- **Sin comercial asignado (0).**\n\nLo más urgente: la póliza de CT-2026-004 sigue pendiente y ese contrato vence el 2026-10-15. Y CT-2026-009 vence en 27 días.\n\n**5. Pregunta de cierre**\n\n¿Qué quiere hacer con los cuatro campos de msg-006? Para cada uno, dígame si acepta el valor propuesto o cuál es el correcto. Si los acepta todos, también debo saber quién es el comercial responsable, porque el remitente no está registrado."
+      ],
+      "uso": {
+        "entrada": 14,
+        "salida": 5510,
+        "cache_leida": 102203,
+        "cache_escrita": 11327
+      },
+      "costo": 0.005194,
+      "error": null,
+      "aprobada": true
+    }
+  ]
+}

@@ -27,97 +27,19 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 
-from registro_contratos.agente.llm.falso import pide, pide_varias, responde
+from registro_contratos.agente.llm.falso import responde
 from registro_contratos.agente.llm.tipos import DefinicionHerramienta, Mensaje, Respuesta
 from registro_contratos.api.app import crear_app
 from registro_contratos.config import RAIZ_PROYECTO
-from registro_contratos.demostracion import CONFIRMACIONES_DE_LA_ANALISTA, HOY_DE_LA_DEMO
+from registro_contratos.demostracion import HOY_DE_LA_DEMO
+
+# El guion vive en evaluacion/guiones.py (Paso 18): el mismo que usan las pruebas del
+# evaluador, para no tenerlo escrito dos veces. Cada elemento es UNA respuesta del modelo.
+from registro_contratos.evaluacion.guiones import FIN_DEL_GUION, GUION_SECCION_19
 
 MODELO_DEMO = "guion-de-demostracion"
 CARPETA_DEMO = "demo-web"  # out/demo-web/sesiones/<id>/: aparte de las conversaciones reales
-
-
-def _procesar(mensaje_id: str, *, registrar: bool = True, extraer: bool = True) -> Respuesta:
-    """Un mensaje del buzón, como lo hace la demo: extraer (si trae contrato), validar y
-    registrar, en una sola respuesta del modelo (se ejecutan en orden, D75)."""
-    llamadas: list[tuple[str, dict[str, object]]] = []
-    if extraer:
-        llamadas.append(("contratos_extraer", {"mensaje_id": mensaje_id}))
-    llamadas.append(("contratos_validar", {"mensaje_id": mensaje_id}))
-    if registrar:
-        llamadas.append(("contratos_registrar", {"mensaje_id": mensaje_id}))
-    return pide_varias(llamadas)
-
-
-RESUMEN_DEL_BUZON = """Procesé los 6 mensajes pendientes del buzón.
-
-| Mensaje | Clasificación | Qué pasó |
-|---|---|---|
-| msg-001 | nuevo | registrado como **CT-2026-015** |
-| msg-002 | nuevo | registrado como **CT-2026-016** |
-| msg-003 | actualización | otrosí aplicado a **CT-2026-011** |
-| msg-004 | duplicado | ya estaba como **CT-2026-012**: solo se marcó como procesado |
-| msg-005 | rechazado | es una cotización, no un contrato |
-| msg-006 | nuevo | **en revisión**: no se registró |
-
-**msg-006 (CM-2026-03) necesita su decisión** en 4 campos:
-- `valor`: el contrato es por demanda, sin valor fijo;
-- `fecha_inicio`: se firmó "en el mes de agosto", sin día;
-- `fecha_fin`: depende de la fecha de inicio;
-- `requiere_poliza`: la póliza solo se exige para órdenes grandes.
-
-El reporte de alertas quedó listo: puede bajarlo con «Descargar alertas».
-
-¿Qué valores confirmo para msg-006?"""
-
-TARJETAS_LISTAS = (
-    "Preparé las 4 confirmaciones de msg-006. Revíselas abajo y apruebe o rechace cada una "
-    "con los botones: no se escribe nada hasta que usted decida."
-)
-CIERRE = (
-    "Pedí registrar msg-006 con lo que usted decidió; el resultado está en la tabla de "
-    "herramientas. También actualicé el reporte de alertas."
-)
-FIN_DEL_GUION = (
-    "La demostración terminó. Para verla otra vez, pulse «Nueva conversación»."
-)
-
-
-def _confirmaciones() -> list[tuple[str, dict[str, object]]]:
-    """Las 4 confirmaciones de msg-006, las mismas de la demo sin modelo."""
-    llamadas: list[tuple[str, dict[str, object]]] = []
-    for campo, decision, valor in CONFIRMACIONES_DE_LA_ANALISTA["msg-006"]:
-        argumentos: dict[str, object] = {
-            "mensaje_id": "msg-006",
-            "campo": campo,
-            "decision": decision,
-        }
-        if valor is not None:
-            argumentos["valor"] = valor
-        llamadas.append(("contratos_confirmar_campo", argumentos))
-    return llamadas
-
-
-# Cada elemento es UNA respuesta del modelo, en orden.
-GUION: list[Respuesta] = [
-    # Turno 1: el buzón completo.
-    pide("contratos_leer_buzon"),
-    _procesar("msg-001"),
-    _procesar("msg-002"),
-    _procesar("msg-003"),
-    _procesar("msg-004"),
-    _procesar("msg-005", extraer=False),  # una cotización: no trae contrato que extraer
-    _procesar("msg-006", registrar=False),  # en revisión: el agente no intenta registrarlo
-    pide("contratos_alertas"),
-    responde(RESUMEN_DEL_BUZON),
-    # Turno 2: la analista dice qué confirma → 4 tarjetas.
-    pide_varias(_confirmaciones()),
-    responde(TARJETAS_LISTAS),
-    # Turno 3: resueltas las tarjetas, registrar y actualizar las alertas.
-    pide("contratos_registrar", {"mensaje_id": "msg-006"}),
-    pide("contratos_alertas"),
-    responde(CIERRE),
-]
+GUION: list[Respuesta] = GUION_SECCION_19
 
 
 class GuionDeDemostracion:

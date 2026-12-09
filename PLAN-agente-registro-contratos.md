@@ -359,6 +359,8 @@ registro-contratos/
     └── evals/                     # conversaciones guionadas con el agente
 ```
 
+*(Nota del Paso 18, D107: las evaluaciones no quedaron en `tests/evals/`. El motor está en `src/registro_contratos/evaluacion/` y se corre con `scripts/evaluar.py`, porque con el modelo real gasta dinero y no debe correr con cada `pytest`. Las pruebas del evaluador, con el modelo falso, están en `tests/unit/test_evaluacion.py`, y los reportes en `evals/reportes/`.)*
+
 **Separación clave:** el **comportamiento** está en `agente/prompt.md`, el **conocimiento** en `knowledge/` y `config/`, y la **ejecución** en `herramientas/` y `dominio/`.
 
 ---
@@ -682,3 +684,5 @@ con el reporte de alertas. No registres nada dudoso sin preguntarme.
 **Resultado esperado:** una tabla por mensaje con la clasificación y la acción, las llamadas a herramientas visibles, el detalle de `msg-006` campo por campo con la pregunta de cierre, y el resumen de `out/alertas.md`.
 
 Después, la analista escribe: *"confirmo el valor 0 y la fecha fin 2027-08-31"*. El agente pide `contratos_confirmar_campo` para cada campo; el front muestra las tarjetas con lo que se va a escribir y la analista pulsa **Aprobar**. Con los campos confirmados, `contratos_registrar` deja `msg-006` en el maestro.
+
+*(Nota del Paso 17, prueba real: msg-006 tiene **4** campos en revisión: valor, fecha_inicio, fecha_fin y requiere_poliza. Con ese mensaje la analista solo decide 2, así que el agente abre 2 tarjetas y pregunta por los otros dos; msg-006 se registra cuando ella decide **los 4**, por ejemplo "acepto la fecha de inicio y la póliza como están". Es el comportamiento correcto: lo dudoso no se registra sin la persona.)*

@@ -35,6 +35,9 @@ jobs:
       - name: Demostración sin modelo (los 6 mensajes de punta a punta, sin clave)
         run: uv run python scripts/demo.py
 
+      - name: Evaluador sin modelo (guiones buenos aprueban, malos fallan donde se espera)
+        run: uv run python scripts/evaluar.py --sin-modelo
+
       - name: Instalar Node (solo para probar el JavaScript de la página)
         uses: actions/setup-node@v4
         with:
