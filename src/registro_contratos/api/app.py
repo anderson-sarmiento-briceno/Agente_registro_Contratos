@@ -9,6 +9,7 @@ Rutas:
     GET  /api/reportes/alertas          descarga el reporte de alertas en Markdown
     GET  /api/health                    ¿está vivo el servidor? ¿hay modelo?
     GET  /docs                          la documentación interactiva que arma FastAPI
+    POST /mcp                           servidor MCP, solo herramientas que leen (Paso 21)
 
 Cómo se usa:
     uv run uvicorn registro_contratos.api.app:app --reload
@@ -36,8 +37,8 @@ detiene a los demás pedidos.
 import logging
 import mimetypes
 import time
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
@@ -47,6 +48,7 @@ from fastapi import Path as RutaParam  # "Path" ya es la ruta de archivos (pathl
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.exceptions import HTTPException
 
 import registro_contratos.herramientas.contratos  # noqa: F401  (registra las herramientas)
@@ -86,10 +88,13 @@ from registro_contratos.dominio.validacion import describir_detalles
 from registro_contratos.herramientas.contexto import CARPETA_SALIDA, Contexto
 from registro_contratos.herramientas.contratos import maestro_vigente
 from registro_contratos.herramientas.errores import ErrorHerramienta
+from registro_contratos.reutilizable.servidor_mcp import crear_servidor_mcp
 
 registro_log = logging.getLogger(__name__)
 
 CARPETA_SESIONES = "sesiones"  # out/sesiones/<id>/ (D95)
+CARPETA_MCP_WEB = "mcp-web"  # out/mcp-web/: lo que deja /mcp en línea (D136)
+RUTA_MCP = "/mcp"
 CARPETA_WEB = RAIZ_PROYECTO / "web"  # la página del chat (Paso 17)
 
 # Windows a veces anota .js como "text/plain" en su registro, y Python toma ese tipo. Con
@@ -246,7 +251,33 @@ def crear_app(
     )
     carpeta_sesiones = carpeta_sesiones or raiz / CARPETA_SALIDA / CARPETA_SESIONES
 
+    # D136: el servidor MCP en línea (solo las herramientas que leen), en /mcp. Cada llamada
+    # trabaja en out/mcp-web/ con la fecha de ese momento; no toca las conversaciones.
+    def contexto_mcp() -> Contexto:
+        return Contexto(
+            raiz=raiz,
+            hoy=hoy(),
+            sesion_id="mcp-web",
+            carpeta_out=raiz / CARPETA_SALIDA / CARPETA_MCP_WEB,
+            usuario=config.api_usuario,
+        )
+
+    servidor_mcp = (
+        crear_servidor_mcp(contexto_mcp, solo_lectura=True) if config.api_mcp else None
+    )
+
+    @asynccontextmanager
+    async def ciclo_de_vida(_: FastAPI) -> AsyncIterator[None]:
+        """Lo que se enciende al arrancar el servidor y se apaga al detenerlo: el
+        administrador de pedidos de /mcp (el SDK lo exige para atenderlos)."""
+        if servidor_mcp is None:
+            yield
+            return
+        async with servidor_mcp.session_manager.run():
+            yield
+
     app = FastAPI(
+        lifespan=ciclo_de_vida,
         redoc_url=None,  # una sola documentación (/docs) basta
         # D123: con API_DOCS=false no hay /docs ni /openapi.json (404), la única página con
         # una CSP más abierta. En producción se apaga (Paso 20).
@@ -453,6 +484,25 @@ def crear_app(
         return FileResponse(carpeta_web / "index.html", media_type="text/html; charset=utf-8")
 
     app.mount("/web", StaticFiles(directory=carpeta_web), name="web")
+
+    # --- El servidor MCP en línea (Paso 21, D136) -------------------------------------
+    if servidor_mcp is not None:
+        mcp_http = servidor_mcp.streamable_http_app(
+            streamable_http_path=RUTA_MCP,
+            # Sin estado: cada pedido se atiende solo, sin guardar conexiones en memoria.
+            # Sirve porque en línea no hay confirmaciones (no hace falta preguntar nada).
+            stateless_http=True,
+            json_response=True,  # respuestas JSON simples, sin flujo de eventos
+            transport_security=TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=config.hosts_mcp,
+                # Ningún navegador: /mcp es para aplicaciones de agentes, no para páginas.
+                allowed_origins=[],
+            ),
+        )
+        # Se agrega la ruta tal cual (no se "monta" la aplicación en /): así las demás
+        # rutas siguen respondiendo 404 y 405 como antes.
+        app.router.routes.extend(mcp_http.routes)
     return app
 
 

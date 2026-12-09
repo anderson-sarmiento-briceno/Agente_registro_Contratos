@@ -68,6 +68,15 @@ class Configuracion(BaseSettings):
     # - /docs (la documentación interactiva) encendida o no (D123). Es la única página con una
     #   CSP más abierta (carga scripts de un CDN): en producción se apaga con API_DOCS=false.
     api_docs: bool = True
+    # - El servidor MCP en línea en /mcp, solo con las herramientas que leen (Paso 21, D136).
+    api_mcp: bool = True
+    # - Nombres de servidor (Host) que /mcp acepta, separados por comas, además de 127.0.0.1
+    #   y localhost. Es la protección contra "DNS rebinding": una página maliciosa no puede
+    #   usar el navegador de alguien para hablar con un servidor MCP en su equipo.
+    api_mcp_hosts: str = ""
+    # - Render define esta variable sola con el nombre público del servicio
+    #   (registro-contratos-onss.onrender.com): /mcp la acepta sin escribirla a mano.
+    render_external_hostname: str | None = None
 
     # Topes de la demo abierta (Paso 19, D116). Al pasarse, la API responde 429 en español.
     # "Día" es el día UTC: el contador vuelve a cero a medianoche UTC (7 p. m. en Colombia).
@@ -81,7 +90,9 @@ class Configuracion(BaseSettings):
     api_tope_conversaciones_dia: Annotated[int, Field(ge=1)] = 100
     api_tope_usd_dia: Annotated[float, Field(gt=0)] = 1.00
 
-    @field_validator("anthropic_api_key", "llm_esfuerzo", "api_hoy", mode="before")
+    @field_validator(
+        "anthropic_api_key", "llm_esfuerzo", "api_hoy", "render_external_hostname", mode="before"
+    )
     @classmethod
     def _vacio_es_ausente(cls, valor: object) -> object:
         """Una variable escrita como `LLM_ESFUERZO=` (vacía) cuenta como no definida."""
@@ -104,6 +115,7 @@ class Configuracion(BaseSettings):
         "api_minutos_sesion",
         "api_usuario",
         "api_docs",
+        "api_mcp",
         "api_tope_conversaciones_visitante_dia",
         "api_tope_mensajes_visitante_dia",
         "api_tope_mensajes_sesion",
@@ -125,3 +137,13 @@ class Configuracion(BaseSettings):
     def tiene_clave(self) -> bool:
         """True si hay clave del modelo. Sirve para avisar con claridad cuando falta."""
         return self.anthropic_api_key is not None
+
+    @property
+    def hosts_mcp(self) -> list[str]:
+        """Los nombres de servidor que acepta /mcp (D136): el equipo local, los de
+        API_MCP_HOSTS y el de Render si existe. ":*" admite cualquier puerto."""
+        nombres = ["127.0.0.1", "localhost"]
+        nombres += [h.strip() for h in self.api_mcp_hosts.split(",") if h.strip()]
+        if self.render_external_hostname:
+            nombres.append(self.render_external_hostname)
+        return [patron for nombre in nombres for patron in (nombre, f"{nombre}:*")]

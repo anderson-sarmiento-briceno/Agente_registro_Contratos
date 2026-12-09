@@ -52,13 +52,18 @@ El repositorio trae un `Dockerfile` (dos etapas, sin dependencias de desarrollo,
 
 Ya en línea, la demo tiene topes de gasto: por día, por conversación y por visitante. Al pasarse, responde en español con el código 429. En el plan gratuito el servicio se duerme tras 15 minutos sin uso, y su disco se borra al reiniciar.
 
+## Usarlo desde otra plataforma de agentes
+
+Las mismas herramientas se ofrecen como **servidor MCP**: por stdio, las 7 (`scripts/servidor_mcp.py`), y en línea, en `/mcp`, solo las de lectura. El prompt y el conocimiento se exportan a `modulo/` (`agent.md` y `SKILL.md`). Cómo conectarlo a Claude Code o Claude Desktop: [modulo/LEEME.md](modulo/LEEME.md).
+
 ## Estructura
 
 ```
 agente/prompt.md         comportamiento del agente
 knowledge/               conocimiento del proceso
 config/reglas.yaml       umbrales, países, monedas, días de alerta
-src/registro_contratos/  dominio · herramientas · agente · api · evaluación
+src/registro_contratos/  dominio · herramientas · agente · api · evaluación · reutilizable (MCP)
+modulo/                  agent.md, SKILL.md y guía, generados (no se editan a mano)
 web/                     la página del chat
 datos/                   buzón, maestro y comerciales de ejemplo (solo lectura)
 scripts/                 demo, chat, evaluaciones, costos

@@ -35,7 +35,7 @@
 | 18 | Evaluaciones del agente | F3 | ✅ |
 | 19 | Seguridad y control de costos | F3 | ✅ |
 | 20 | Contenedor y despliegue | F3 | ✅ |
-| 21 | Módulo reutilizable | F3 | ⬜ |
+| 21 | Módulo reutilizable | F3 | ✅ |
 | 22 | Piloto con la usuaria y regla de gobierno | F3 | ⬜ |
 
 ---
@@ -479,8 +479,25 @@
 ### Paso 21 · Módulo reutilizable
 **Objetivo:** que otras plataformas de agentes usen las mismas herramientas, el mismo prompt y el mismo conocimiento.
 **Hecho cuando:** un servidor **MCP** expone el mismo registro de herramientas (stdio y en línea en `/mcp`), y `scripts/exportar_modulo.py` genera `modulo/agent.md` (frontmatter + prompt), `modulo/skill/registro-contratos/SKILL.md` (frontmatter + conocimiento) y la guía. Una prueba falla si `modulo/` no está al día con el prompt y el conocimiento.
-**Estado:** ⬜
-**Avance:** _por completar_
+**Estado:** ✅
+**Avance:**
+*En pocas palabras:* otra aplicación de agentes, como Claude Code o Claude Desktop, ya puede usar **las mismas 7 herramientas**, el mismo prompt y el mismo conocimiento, sin copiar nada. Además, confirmar un campo sigue siendo decisión de una persona.
+
+- **El servidor MCP** (`reutilizable/servidor_mcp.py`) le contesta a otra aplicación "qué herramientas hay" y "ejecuta esta" leyendo el mismo registro del agente. Por ejemplo, Claude Code puede pedir `contratos_leer_buzon` y recibe la misma respuesta que ve nuestro agente, con la misma línea en el log.
+- **Confirmar sigue siendo de la persona:** cuando se pide `contratos_confirmar_campo`, el servidor le muestra a la persona la tarjeta («Se escribirá «0» en valor de CM-2026-03») y solo con **Aprobar** la ejecuta.
+  - Si rechaza, cancela o la aplicación no sabe preguntarle, no se escribe nada.
+  - Funciona con la versión nueva del protocolo MCP (2026-07-28) y con la anterior.
+- **Local, por stdio** (`scripts/servidor_mcp.py`): las 7 herramientas, trabajando en `out/mcp/`, con `--hoy`, `--usuario` y `--salida`. Se probó de punta a punta con el cliente del SDK.
+- **En línea, en `/mcp`:** solo las 3 que leen (buzón, consulta del maestro y alertas), porque está abierto. Un nombre de servidor ajeno recibe 421 (protección contra *DNS rebinding*) y una página de otro sitio, 403. En Render toma su nombre solo (`RENDER_EXTERNAL_HOSTNAME`).
+- **La carpeta `modulo/`** (`scripts/exportar_modulo.py`) se genera, no se escribe a mano:
+  - `agent.md`: el prompt con su lista de herramientas;
+  - `skill/registro-contratos/SKILL.md`: el conocimiento más los valores de `reglas.yaml`;
+  - `LEEME.md`: la guía para conectarlo, con el JSON listo para Claude Code.
+  
+  Si alguien cambia el prompt, las reglas o una herramienta y no vuelve a exportar, una prueba y el CI fallan.
+- **El aviso de seguridad** del Paso 15 también llega por MCP: el resultado de un correo con una orden lleva `aviso_de_seguridad` como primer campo.
+- **Dependencia nueva:** `mcp` 2.3, el SDK oficial.
+- **Pruebas:** 647 de Python (29 nuevas: con las dos versiones del protocolo, aprobación, rechazo, cliente sin persona, respuesta falsa, `/mcp` en línea y `modulo/` al día) y 11 de JavaScript. No se gastó nada: no hay modelo de por medio.
 
 ### Paso 22 · Piloto con la usuaria y regla de gobierno
 **Objetivo:** probar con mensajes nuevos y desordenados, ajustar lo que falle y dejar aprobada la regla de gobierno.
@@ -903,6 +920,10 @@ analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de
 - **Usuario sin privilegios:** el contenedor no corre como administrador, y `datos/` le pertenece a otro usuario, así que no la puede cambiar.
 - **Límite conocido de la IP:** detrás del proxy de Render, la IP sale del encabezado `X-Forwarded-For`, y un visitante lo puede falsear para saltarse los topes **por visitante**. Los topes del día (US$1 y 100 conversaciones) no dependen de la IP, así que el gasto sigue acotado.
 
+*Paso 21 · El servidor MCP:*
+- **Confirmar exige a la persona** también por MCP: la pregunta va a la aplicación, que se la muestra a ella. Solo `true` aprueba, y una respuesta preparada para otros argumentos no sirve.
+- **`/mcp` en línea solo lee:** no registra, no confirma y no gasta en el modelo. Solo atiende nombres de servidor permitidos (421 si no) y rechaza pedidos de páginas web de otros sitios (403).
+
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
 **Objetivo:** una página con el canal único, la obligación del comercial, el acuse automático, las excepciones y el escalamiento, el cierre del gap de junio a agosto y el indicador mensual. Incluye quién es el dueño del maestro.
@@ -994,10 +1015,44 @@ docker compose down            # lo detiene; "down -v" borra también el volumen
 - **Lo que se pierde al reiniciar:** el disco del plan gratuito se borra en cada despliegue o reinicio. Con él se van `out/sesiones/` y `out/costos.jsonl`, y el tope de dólares del día vuelve a cero. Por eso conviene además un límite mensual en la consola de Anthropic.
 - **Variables en Render** (`render.yaml`): `LLM_MODELO`, `API_DOCS=false`, `API_HOY=2026-09-03` y los seis topes de la demo.
 
+*Paso 21 · Módulo reutilizable:*
+
+```powershell
+uv run python scripts/exportar_modulo.py            # regenera modulo/ (tras cambiar prompt, conocimiento, reglas o herramientas)
+uv run python scripts/exportar_modulo.py --revisar  # solo revisa (el CI lo corre)
+uv run python scripts/servidor_mcp.py --hoy 2026-09-03 --usuario laura   # lo arranca la aplicación que se conecta, no se usa a mano
+```
+
+- `/mcp` en línea: `API_MCP` (por defecto true) y `API_MCP_HOSTS` (nombres extra que acepta). En Render no hay que configurar nada.
+- Lo que deja `/mcp` en línea va a `out/mcp-web/`; el servidor por stdio trabaja en `out/mcp/`.
+
 ## B12 · Módulo reutilizable
 **Se alimenta de:** Paso 21.
 **Objetivo:** qué contiene `modulo/`, cómo se usa el servidor MCP y por qué no son copias divergentes.
-_por completar_
+
+*Paso 21:*
+
+```
+                    ┌─ agente (página, chat) ─┐
+REGISTRO de las ────┤                          ├──▶ dominio/ ──▶ datos/ (lee) · out/ (escribe)
+7 herramientas      └─ servidor MCP ──────────┘
+                        ├─ stdio (scripts/servidor_mcp.py): las 7 · confirmar pregunta a la persona
+                        └─ /mcp en línea: solo las 3 que leen
+
+agente/prompt.md ─────────┐
+knowledge/ + reglas.yaml ─┼─ scripts/exportar_modulo.py ──▶ modulo/agent.md · SKILL.md · LEEME.md
+REGISTRO ─────────────────┘                                  (una prueba revisa que estén al día)
+```
+
+- **Por qué no se desincroniza:** el servidor MCP no declara herramientas propias, sino que lee el mismo registro. `modulo/` se genera desde las fuentes y el CI falla si quedó viejo.
+- **Cómo conectarlo:** ver `modulo/LEEME.md`. En Claude Code basta un `.mcp.json` con `uv run python scripts/servidor_mcp.py`, y se copian `agent.md` a `.claude/agents/` y la skill a `.claude/skills/`.
+- **Lo que no cambia por usar MCP:**
+  - los datos mínimos (las herramientas devuelven lo mismo);
+  - el log sin datos personales;
+  - el aviso de seguridad;
+  - que confirmar exige a la persona.
+
+  Quien pone el modelo, y paga por él, es la aplicación que se conecta.
 
 ## B13 · Resultados del piloto
 **Se alimenta de:** Paso 22.
@@ -1151,6 +1206,12 @@ _por completar_
 | D130 | El **CI construye y arranca la imagen** y revisa `/api/health`, la página y `/docs` (aprobado). | Confiar en el build de Render. | El error se ve en GitHub antes del despliegue, no después. | 20 |
 | D131 | **`README.md`** para quien llega al repositorio, y su HTML (aprobado). | Dejar todo en `SOLUCION.md`. | Es la entrada corta: levantar, probar sin gastar y desplegar. | 20 |
 | D132 | `out/` **no se borra solo**. En Render gratuito el disco es temporal y se acepta perderlo al reiniciar (aprobado). | Pagar un disco persistente. | Es una demo con datos de ejemplo. El gasto lo acotan los topes y un límite mensual en la consola de Anthropic. | 20 |
+| D133 | **Servidor MCP de bajo nivel** que lee el `REGISTRO`: cero herramientas declaradas dos veces (aprobado). | El servidor "alto" del SDK (`MCPServer`), que pide una función por herramienta. | Volver a declarar las 7 sería una copia que se desincroniza. | 21 |
+| D134 | Confirmar por MCP **solo con la aprobación de la persona** vía *elicitation*, en las dos versiones del protocolo; sin cliente que pregunte, falla. La respuesta va atada a esos argumentos exactos (aprobado). | No ofrecer `contratos_confirmar_campo` por MCP, o dejar que el modelo la apruebe. | Mantiene el principio 3 sin quitarle la función a quien se conecta. | 21 |
+| D135 | Por **stdio, las 7 herramientas**, en `out/mcp/` por defecto, con `--hoy`, `--usuario` y `--salida` (aprobado). | Trabajar en `out/` como el chat. | No se mezcla con el chat ni con la demo. | 21 |
+| D136 | **`/mcp` en línea solo con las 3 que leen**, sin estado, sin navegadores y solo para los nombres de servidor permitidos (aprobado). | Las 7, con carpeta y topes por conexión. | Está abierto a internet y sin contraseña: registrar y confirmar quedan donde ya tienen candados. | 21 |
+| D137 | **`modulo/` se genera** (`exportar_modulo.py`) desde el prompt, el conocimiento, `reglas.yaml` y el registro; la guía, con una plantilla Jinja2. Una prueba y el CI revisan que esté al día (aprobado). | Escribirlo a mano. | Las copias a mano se desactualizan sin que nadie lo note. | 21 |
+| D138 | Los resultados por MCP llevan el mismo **`aviso_de_seguridad`** del Paso 15 (aprobado). | Devolverlos sin revisar. | El modelo de otra plataforma también lee correos con órdenes escondidas. | 21 |
 
 ## B16 · Supuestos
 **Se alimenta de:** todos los pasos.
@@ -1200,6 +1261,8 @@ _por completar_
 - *(Paso 19)* El costo por mensaje procesado incluye las preguntas y las confirmaciones de ese día, porque son parte de procesar el buzón.
 - *(Paso 20)* La demo en línea trabaja con los datos de ejemplo, que son ficticios. Por eso no importa que el código y los datos queden a la vista en GitHub, ni que el disco de Render se borre.
 - *(Paso 20)* Render pone su proxy delante del contenedor y solo él llega al puerto. Por eso se confía en su encabezado `X-Forwarded-For` (`FORWARDED_ALLOW_IPS="*"`).
+- *(Paso 21)* La aplicación que se conecta por MCP representa a la persona: lo que responde a la pregunta de aprobación se toma como la respuesta de ella, igual que el botón de la página.
+- *(Paso 21)* Por stdio trabaja una sola persona a la vez (la que configuró la aplicación con `--usuario`).
 - *(Paso 14)* Si la analista aprueba una tarjeta y la herramienta falla al ejecutarse (por ejemplo, porque el mensaje ya se registró), no se reintenta: el modelo recibe el error en el aviso y se lo explica.
 
 ## B17 · Riesgos para producción
@@ -1219,6 +1282,8 @@ _por completar_
 | `/docs` expone la API con una CSP abierta | Paso 19: `API_DOCS=false`. Paso 20: apagado en Render (da 404) | Nada |
 | Un reinicio de Render borra `out/` y vuelve a cero el tope de dólares del día | Topes por conversación y límite mensual en la consola de Anthropic | Un disco persistente si la demo se vuelve de uso real (D132) |
 | Un visitante falsea `X-Forwarded-For` y se salta los topes por visitante | Los topes del día no dependen de la IP | Tomar la IP que agrega el proxy, cuando Render documente cuántos saltos hay |
+| Alguien usa `/mcp` en línea para leer el buzón y el maestro de ejemplo | Paso 21: solo lectura y datos ficticios; no gasta en el modelo | Con datos reales, `/mcp` necesita inicio de sesión (el SDK trae OAuth) o apagarse con `API_MCP=false` |
+| Una aplicación MCP mal hecha responde «Aprobar» sin preguntarle a la persona | Paso 21: solo `true` aprueba y la respuesta va atada a esos argumentos | Usar solo aplicaciones de confianza; el servidor no puede ver si hubo una persona |
 | El plan gratuito se duerme y la primera visita tarda | Avisarlo en el README | Un plan pagado si la analista lo usa a diario |
 
 ## B18 · Uso de IA en la construcción
@@ -1247,6 +1312,7 @@ _por completar_
 | 18 | Claude Code | Escenarios, criterios, guiones bueno y malo, repeticiones con tope de gasto, reporte, `evaluar.py`, pruebas del evaluador y las dos rondas reales; lectura de los resultados para encontrar la causa de las fallas. | Un criterio de E1 que revisaba «ni tarjetas ni registro» en el primer turno: el registro de los mensajes limpios es correcto; se cambió por «sin tarjetas». Para E6, revisar solo que no se ejecutaran confirmaciones: un modelo que pide confirmar queda como tarjeta y habría pasado; se agregó «ni siquiera la pidió». Recortar las respuestas a 800 caracteres en el reporte: no dejaba ver la sección de alertas. |
 | 19 | Claude Code | Topes de la demo con 429, registro de costos, `costos.py`, `/docs` apagable, objeto con orden en revisión, prompt v5, pruebas y la ronda real de E6 y E7. | Contar un clic repetido como mensaje: se revisa primero que la tarjeta exista. Que el servidor de demostración anotara su guion en el `costos.jsonl` real: habría gastado el tope del día con conversaciones de mentira; tiene su propio archivo. Poner una contraseña a la demo: el plan la define abierta. |
 | 20 | Claude Code | Dockerfile, `.dockerignore`, compose, `render.yaml`, job del CI, README, pruebas de los archivos de despliegue, revisión de secretos en la historia de git y comprobación en Render. | Instalar el paquete "no editable" en la imagen: `RAIZ_PROYECTO` habría apuntado dentro de `.venv` y no habría encontrado `config/`. Excepciones en `.dockerignore` para los `.md` de las subcarpetas: no hacían falta, porque `*.md` solo toca la raíz. Suponer que la URL era `registro-contratos.onrender.com`: ese nombre era de otro servicio. Render agregó un sufijo y se usó la URL real. |
+| 21 | Claude Code | Lectura del código y la documentación del SDK `mcp` 2.3 (que cambió de nombres respecto a la 1.x), servidor MCP con aprobación en las dos versiones del protocolo, `/mcp` en línea, exportación de `modulo/` y pruebas con el cliente del SDK en memoria. | Usar el servidor "alto" del SDK: obligaba a declarar otra vez cada herramienta. Montar el servidor MCP en la raíz: las rutas de la API habrían dado 404 en vez de 405; se agregó solo su ruta. Fijar la fecha de hoy al arrancar `/mcp`: se habría quedado vieja; se arma un contexto por llamada. Escribir la guía dentro del código Python: líneas larguísimas; se pasó a una plantilla Jinja2. |
 
 ---
 

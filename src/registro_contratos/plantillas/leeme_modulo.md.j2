@@ -1,0 +1,56 @@
+# Módulo reutilizable · Registro de contratos vigentes
+
+{{ aviso }}
+
+Para que **otras plataformas de agentes** usen las mismas herramientas, el mismo comportamiento y el mismo conocimiento que el agente de la página. Nada de esto es una copia aparte: se genera desde las fuentes del proyecto.
+
+| Pieza | Qué es | Sale de |
+|---|---|---|
+| Servidor MCP | Las {{ herramientas | length }} herramientas, para cualquier aplicación compatible con MCP | El registro de herramientas del código |
+| `agent.md` | El comportamiento del agente (prompt v{{ version_prompt }}) | `agente/prompt.md` |
+| `skill/registro-contratos/SKILL.md` | El conocimiento del proceso (v{{ version_conocimiento }}) y los valores de las reglas (v{{ version_reglas }}) | `knowledge/` y `config/reglas.yaml` |
+
+## 1. Conectar el servidor MCP
+
+**En el equipo (stdio), con las {{ herramientas | length }} herramientas.** En Claude Code, un archivo `.mcp.json` en la carpeta del proyecto:
+
+```json
+{
+  "mcpServers": {
+    "{{ servidor }}": {
+      "command": "uv",
+      "args": ["run", "python", "scripts/servidor_mcp.py", "--usuario", "analista"]
+    }
+  }
+}
+```
+
+En Claude Desktop, el mismo bloque en su archivo de configuración, agregando `"--directory", "<ruta del proyecto>"` al comienzo de `args`. Opciones: `--hoy AAAA-MM-DD`, `--salida out/mcp` (dónde trabaja, siempre dentro de `out/`) y `--usuario` (quién confirma).
+
+**En línea, solo lectura:** `{{ en_linea }}/mcp` (transporte HTTP). Está abierto, así que solo trae las herramientas que no escriben:
+
+| Herramienta | En línea |
+|---|---|
+{% for nombre in herramientas %}
+| `{{ nombre }}` | {{ "sí" if nombre in de_lectura else "no (solo local)" }} |
+{% endfor %}
+
+## 2. Usar el comportamiento y el conocimiento
+
+- **Subagente:** copie `agent.md` a `.claude/agents/registro-contratos.md`. Su lista de herramientas ya usa los nombres del servidor MCP (`mcp__{{ servidor }}__…`).
+- **Skill:** copie la carpeta `skill/registro-contratos/` a `.claude/skills/`. El agente la consulta cuando trabaja con el buzón o el maestro.
+- En otra plataforma: el cuerpo de `agent.md` es el prompt del sistema y el de `SKILL.md`, el conocimiento.
+
+## 3. La confirmación sigue en manos de la persona
+
+`contratos_confirmar_campo` no se ejecuta porque el modelo lo pida. El servidor le muestra a **la persona** la tarjeta con el cambio exacto (por ejemplo, «Se escribirá «0» en valor de CM-2026-03») y solo lo hace si ella marca **Aprobar**. Para eso la aplicación debe soportar *elicitation* de MCP; si no la soporta, la herramienta no se ejecuta y lo explica.
+
+## 4. Mantenerlo al día
+
+Después de cambiar el prompt, el conocimiento, las reglas o una herramienta:
+
+```powershell
+uv run python scripts/exportar_modulo.py
+```
+
+Una prueba falla si `modulo/` no coincide con sus fuentes.

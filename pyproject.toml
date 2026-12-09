@@ -12,6 +12,7 @@ dependencies = [
     "anthropic>=2.17",        # SDK oficial de Claude, detrás del adaptador (Paso 11)
     "fastapi>=0.115",         # la API HTTP del agente (Paso 16)
     "jinja2>=3.1",            # plantilla del reporte out/alertas.md (Paso 9)
+    "mcp>=2.3",               # servidor MCP sobre el mismo registro de herramientas (Paso 21)
     "pydantic>=2.9",          # modelos de datos y validación (Paso 1)
     "pydantic-settings>=2.6", # configuración desde variables de entorno y .env (Paso 1)
     "pyyaml>=6.0",            # leer config/reglas.yaml (Paso 5)
