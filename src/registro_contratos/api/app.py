@@ -36,6 +36,7 @@ detiene a los demás pedidos.
 
 import logging
 import mimetypes
+import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import ExitStack, asynccontextmanager, contextmanager
@@ -141,8 +142,10 @@ MENSAJE_SIN_CUPO = (
     "en unos minutos."
 )
 MENSAJE_SESION_NO_ENCONTRADA = (
-    "Esa conversación no existe o venció por inactividad. Empiece una conversación nueva: "
-    "lo que ya quedó registrado se conserva."
+    # D140: puede ser por inactividad o porque el servidor se reinició; la página pregunta
+    # el id de arranque (/api/health) y le dice a la analista cuál de las dos fue.
+    "Esa conversación ya no existe: venció por inactividad o el servidor se reinició. "
+    "Empiece una conversación nueva."
 )
 MENSAJE_SESION_OCUPADA = (
     "Esta conversación todavía está atendiendo el mensaje anterior. Espere la respuesta y "
@@ -252,6 +255,9 @@ def crear_app(
         reloj=reloj_sesiones,
     )
     carpeta_sesiones = carpeta_sesiones or raiz / CARPETA_SALIDA / CARPETA_SESIONES
+    # D140: un id nuevo en cada arranque. Las conversaciones viven en memoria (D94): si este
+    # id cambió, la página sabe que se perdieron por un reinicio y no por inactividad.
+    id_instancia = secrets.token_hex(8)
 
     # D136 y D139: el servidor MCP en línea (las 5 herramientas que no tocan el maestro), en
     # /mcp. Cada llamada trabaja en out/mcp-web/ con la fecha de ese momento; no toca las
@@ -477,6 +483,8 @@ def crear_app(
             model=modelo,
             llm_disponible=agente is not None,
             demo=demo,
+            instance_id=id_instancia,
+            session_minutes=config.api_minutos_sesion,
         )
 
     # --- La página del chat (Paso 17) ------------------------------------------------

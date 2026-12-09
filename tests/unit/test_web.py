@@ -53,6 +53,7 @@ def test_la_pagina_y_sus_archivos(armar: Callable[..., TestClient]) -> None:
     for archivo, tipo in [
         ("app.js", "text/javascript"),
         ("markdown.js", "text/javascript"),
+        ("avisos.js", "text/javascript"),
         ("estilos.css", "text/css"),
         ("favicon.svg", "image/svg+xml"),
     ]:
@@ -130,7 +131,7 @@ def test_index_no_tiene_codigo_en_linea() -> None:
     assert revisor.problemas == []
 
 
-@pytest.mark.parametrize("archivo", ["app.js", "markdown.js"])
+@pytest.mark.parametrize("archivo", ["app.js", "markdown.js", "avisos.js"])
 def test_el_javascript_no_arma_html_como_texto(archivo: str) -> None:
     codigo = (CARPETA_WEB / archivo).read_text(encoding="utf-8")
     # Se quitan los comentarios: ahí se EXPLICA por qué no se usa innerHTML.

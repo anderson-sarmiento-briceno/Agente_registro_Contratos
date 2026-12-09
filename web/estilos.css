@@ -379,6 +379,17 @@ th {
   font-weight: 600;
 }
 
+/* D140: la línea que separa una conversación perdida (arriba) de la nueva (abajo). */
+.separador {
+  margin: 16px 0;
+  padding: 8px 12px;
+  border-top: 2px dashed var(--amarillo);
+  border-bottom: 2px dashed var(--amarillo);
+  background: var(--amarillo-claro);
+  color: var(--amarillo);
+  text-align: center;
+}
+
 .aviso-error {
   margin: 0 0 8px;
   padding: 6px 10px;

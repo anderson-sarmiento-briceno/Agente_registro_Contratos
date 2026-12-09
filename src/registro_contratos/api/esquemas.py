@@ -188,3 +188,9 @@ class Salud(_Salida):
     llm_disponible: bool
     # True en el servidor de demostración (D106): la página muestra «modo demostración».
     demo: bool = False
+    # Cambia cada vez que el servidor arranca (D140). La página lo guarda al empezar una
+    # conversación; si luego recibe "esa conversación no existe", lo compara con el actual
+    # para decir la causa real: el servidor se reinició, o la conversación venció.
+    instance_id: str = ""
+    # Minutos sin uso tras los que una conversación vence (API_MINUTOS_SESION).
+    session_minutes: int = 0

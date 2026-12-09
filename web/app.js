@@ -13,9 +13,12 @@
 // Seguridad: todo el texto se pone con textContent o con markdown.js, NUNCA con innerHTML.
 // Así un correo con "<script>" se ve como texto y no se ejecuta.
 
+import { textoConversacionPerdida } from "./avisos.js";
 import { analizar, construir } from "./markdown.js";
 
 const CLAVE_SESION = "registro-contratos.sesion";
+// El id de arranque del servidor cuando empezó la conversación (D140).
+const CLAVE_INSTANCIA = "registro-contratos.instancia";
 const MAXIMO_CARACTERES = 4000;
 const RUTA_ALERTAS = "/api/reportes/alertas";
 
@@ -44,6 +47,10 @@ const $ = (id) => document.getElementById(id);
 // Lo que la página recuerda mientras está abierta.
 const estado = {
   sesionId: sessionStorage.getItem(CLAVE_SESION),
+  // D140: con qué arranque del servidor empezó la conversación, y cuál es el de ahora.
+  instanciaDeLaSesion: sessionStorage.getItem(CLAVE_INSTANCIA),
+  instanciaServidor: null,
+  minutosSesion: 0,
   ocupado: false,
   chatDisponible: false,
   tarjetas: [],
@@ -250,6 +257,11 @@ function ponerOcupado(ocupado) {
 }
 
 function guardarSesion(sesionId) {
+  // Una conversación nueva queda unida al arranque del servidor que la creó (D140).
+  if (sesionId !== estado.sesionId || !estado.instanciaDeLaSesion) {
+    estado.instanciaDeLaSesion = estado.instanciaServidor;
+    if (estado.instanciaServidor) sessionStorage.setItem(CLAVE_INSTANCIA, estado.instanciaServidor);
+  }
   estado.sesionId = sesionId;
   sessionStorage.setItem(CLAVE_SESION, sesionId);
   // El reporte de alertas de ESTA conversación (con lo que registró).
@@ -258,8 +270,42 @@ function guardarSesion(sesionId) {
 
 function olvidarSesion() {
   estado.sesionId = null;
+  estado.instanciaDeLaSesion = null;
   sessionStorage.removeItem(CLAVE_SESION);
+  sessionStorage.removeItem(CLAVE_INSTANCIA);
   $("descargar-alertas").href = RUTA_ALERTAS;
+}
+
+/** ¿Hay algo de una conversación pintado en pantalla (además de la bienvenida)? */
+function hayConversacionEnPantalla() {
+  return [...$("conversacion").children].some((hijo) => hijo.id !== "bienvenida");
+}
+
+/**
+ * El servidor dijo que la conversación no existe (D140). Se pregunta al servidor su id de
+ * arranque para explicar la causa real (se reinició, o venció) y se deja una línea
+ * divisoria: lo de arriba ya no lo recuerda el agente, lo de abajo es una conversación nueva.
+ */
+async function conversacionPerdida({ mensajePerdido = false } = {}) {
+  const instanciaDeLaSesion = estado.instanciaDeLaSesion;
+  await revisarServidor();
+  const texto = textoConversacionPerdida({
+    instanciaDeLaSesion,
+    instanciaActual: estado.instanciaServidor,
+    minutos: estado.minutosSesion,
+    mensajePerdido,
+  });
+  olvidarSesion();
+  pintarTarjetas([]);
+  estado.tokens = 0;
+  estado.costo = null;
+  pintarCosto();
+  if (hayConversacionEnPantalla()) {
+    mostrarError("");
+    agregarALaConversacion(elemento("p", "separador", texto));
+  } else {
+    mostrarError(texto);
+  }
 }
 
 /** Deja la pantalla como recién abierta. */
@@ -310,9 +356,9 @@ async function enviarMensaje(texto) {
   if (estado.sesionId) cuerpo.session_id = estado.sesionId;
   const resultado = await hacerTurno(() => pedir("POST", "/api/chat", cuerpo));
   if (resultado instanceof ErrorDeApi && resultado.codigo === 404) {
-    // La conversación venció: el próximo mensaje abre una nueva.
-    olvidarSesion();
-    pintarTarjetas([]);
+    // La conversación ya no existe (reinicio o vencimiento): se avisa con la causa real y el
+    // próximo mensaje abre una nueva. Este mensaje no se atendió (D140).
+    await conversacionPerdida({ mensajePerdido: true });
   }
   $("mensaje").focus();
 }
@@ -371,12 +417,9 @@ async function restaurar({ silencioso = false } = {}) {
     pintarCosto();
   } catch (error) {
     if (error.codigo === 404) {
-      olvidarSesion();
-      pintarTarjetas([]);
-      if (!silencioso) {
-        mostrarError("La conversación anterior venció. Su próximo mensaje empieza una nueva.");
-      }
-    } else {
+      // Al recargar la página o tras un botón: la conversación ya no existe (D140).
+      await conversacionPerdida();
+    } else if (!silencioso) {
       mostrarError(error.message);
     }
   }
@@ -386,6 +429,8 @@ async function revisarServidor() {
   try {
     const salud = await pedir("GET", "/api/health");
     estado.chatDisponible = salud.llm_disponible;
+    estado.instanciaServidor = salud.instance_id || null;
+    estado.minutosSesion = salud.session_minutes ?? 0;
     $("estado-servidor").textContent = salud.llm_disponible
       ? `Modelo: ${salud.model}`
       : "Sin modelo: el chat no está disponible";
@@ -393,6 +438,7 @@ async function revisarServidor() {
     $("franja-sin-clave").hidden = salud.llm_disponible;
   } catch (error) {
     estado.chatDisponible = false;
+    estado.instanciaServidor = null;
     $("estado-servidor").textContent = "Sin conexión con el servidor";
     mostrarError(error.message);
   }

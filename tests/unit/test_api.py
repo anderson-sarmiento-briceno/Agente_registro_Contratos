@@ -327,6 +327,16 @@ def test_un_turno_a_la_vez_por_conversacion(armar: Callable[..., TestClient]) ->
 
 
 # --- Sin clave (D97) y health ----------------------------------------------------------
+def test_el_id_de_instancia_cambia_al_arrancar(armar: Callable[..., TestClient]) -> None:
+    # D140: dos arranques del servidor (dos apps) tienen ids distintos; el mismo servidor
+    # responde siempre el mismo. Así la página distingue "se reinició" de "venció".
+    primero = armar(None)
+    segundo = armar(None)
+    id_1 = primero.get("/api/health").json()["instance_id"]
+    assert primero.get("/api/health").json()["instance_id"] == id_1
+    assert segundo.get("/api/health").json()["instance_id"] != id_1
+
+
 def test_sin_clave_el_chat_da_503_y_lo_demas_funciona(armar: Callable[..., TestClient]) -> None:
     cliente = armar(None)  # sin adaptador y sin clave en la configuración
     for respuesta in (
@@ -337,12 +347,15 @@ def test_sin_clave_el_chat_da_503_y_lo_demas_funciona(armar: Callable[..., TestC
         assert respuesta.json() == {"error": MENSAJE_SIN_CLAVE}
 
     salud = cliente.get("/api/health").json()
+    # El id de arranque es al azar: se revisa aparte (test_el_id_de_instancia_cambia_al_arrancar).
+    assert len(salud.pop("instance_id")) == 16
     assert salud == {
         "ok": True,
         "provider": "anthropic",
         "model": "claude-haiku-5-5",
         "llm_disponible": False,
         "demo": False,
+        "session_minutes": 120,
     }
     # El reporte sale del maestro original de datos/, con la fecha de hoy del servidor.
     reporte = cliente.get("/api/reportes/alertas")
