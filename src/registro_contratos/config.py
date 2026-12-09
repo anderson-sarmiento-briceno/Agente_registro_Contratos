@@ -68,7 +68,8 @@ class Configuracion(BaseSettings):
     # - /docs (la documentación interactiva) encendida o no (D123). Es la única página con una
     #   CSP más abierta (carga scripts de un CDN): en producción se apaga con API_DOCS=false.
     api_docs: bool = True
-    # - El servidor MCP en línea en /mcp, solo con las herramientas que leen (Paso 21, D136).
+    # - El servidor MCP en línea en /mcp, sin las herramientas que cambian el maestro
+    #   (Paso 21, D136 y D139).
     api_mcp: bool = True
     # - Nombres de servidor (Host) que /mcp acepta, separados por comas, además de 127.0.0.1
     #   y localhost. Es la protección contra "DNS rebinding": una página maliciosa no puede

@@ -488,7 +488,10 @@
   - Si rechaza, cancela o la aplicación no sabe preguntarle, no se escribe nada.
   - Funciona con la versión nueva del protocolo MCP (2026-07-28) y con la anterior.
 - **Local, por stdio** (`scripts/servidor_mcp.py`): las 7 herramientas, trabajando en `out/mcp/`, con `--hoy`, `--usuario` y `--salida`. Se probó de punta a punta con el cliente del SDK.
-- **En línea, en `/mcp`:** solo las 3 que leen (buzón, consulta del maestro y alertas), porque está abierto. Un nombre de servidor ajeno recibe 421 (protección contra *DNS rebinding*) y una página de otro sitio, 403. En Render toma su nombre solo (`RENDER_EXTERNAL_HOSTNAME`).
+- **En línea, en `/mcp`:** las 5 que no cambian el maestro: leer el buzón, extraer, validar, alertas y consultar (D139; al principio eran solo 3). Confirmar y registrar quedan en la página y en el equipo.
+  - Un nombre de servidor ajeno recibe 421 (protección contra *DNS rebinding*), y una página de otro sitio, 403. Claude.ai y claude.com sí se aceptan.
+  - En Render toma su nombre solo (`RENDER_EXTERNAL_HOSTNAME`).
+- **Se conecta en un minuto:** en Claude, **Configuración → Conectores → Agregar conector personalizado**, con la URL `https://registro-contratos-onss.onrender.com/mcp` y sin inicio de sesión. El modelo lo pone la cuenta de Claude de quien se conecta, así que el proyecto no gasta.
 - **La carpeta `modulo/`** (`scripts/exportar_modulo.py`) se genera, no se escribe a mano:
   - `agent.md`: el prompt con su lista de herramientas;
   - `skill/registro-contratos/SKILL.md`: el conocimiento más los valores de `reglas.yaml`;
@@ -922,7 +925,7 @@ analista: botón Aprobar  → se ejecuta lo de la tarjeta (con la aprobación de
 
 *Paso 21 · El servidor MCP:*
 - **Confirmar exige a la persona** también por MCP: la pregunta va a la aplicación, que se la muestra a ella. Solo `true` aprueba, y una respuesta preparada para otros argumentos no sirve.
-- **`/mcp` en línea solo lee:** no registra, no confirma y no gasta en el modelo. Solo atiende nombres de servidor permitidos (421 si no) y rechaza pedidos de páginas web de otros sitios (403).
+- **`/mcp` en línea no cambia el maestro:** no registra, no confirma y no gasta en el modelo. Extraer y alertas solo escriben en `out/mcp-web/`. Solo atiende nombres de servidor permitidos (421 si no) y rechaza pedidos de páginas web de otros sitios (403), salvo claude.ai y claude.com.
 
 ## B9 · Regla de gobierno
 **Se alimenta de:** la sección 15 del plan y el Paso 22.
@@ -1037,7 +1040,7 @@ uv run python scripts/servidor_mcp.py --hoy 2026-09-03 --usuario laura   # lo ar
 REGISTRO de las ────┤                          ├──▶ dominio/ ──▶ datos/ (lee) · out/ (escribe)
 7 herramientas      └─ servidor MCP ──────────┘
                         ├─ stdio (scripts/servidor_mcp.py): las 7 · confirmar pregunta a la persona
-                        └─ /mcp en línea: solo las 3 que leen
+                        └─ /mcp en línea: las 5 que no cambian el maestro (conector de Claude)
 
 agente/prompt.md ─────────┐
 knowledge/ + reglas.yaml ─┼─ scripts/exportar_modulo.py ──▶ modulo/agent.md · SKILL.md · LEEME.md
@@ -1045,7 +1048,10 @@ REGISTRO ─────────────────┘                 
 ```
 
 - **Por qué no se desincroniza:** el servidor MCP no declara herramientas propias, sino que lee el mismo registro. `modulo/` se genera desde las fuentes y el CI falla si quedó viejo.
-- **Cómo conectarlo:** ver `modulo/LEEME.md`. En Claude Code basta un `.mcp.json` con `uv run python scripts/servidor_mcp.py`, y se copian `agent.md` a `.claude/agents/` y la skill a `.claude/skills/`.
+- **Cómo conectarlo:** ver `modulo/LEEME.md`.
+  - **En línea:** se pega la URL de `/mcp` como conector personalizado de Claude.
+  - **En el equipo:** `claude mcp add registro-contratos -- uv run python scripts/servidor_mcp.py`.
+  - **Comportamiento y conocimiento:** se copian `agent.md` a `.claude/agents/` y la skill a `.claude/skills/`.
 - **Lo que no cambia por usar MCP:**
   - los datos mínimos (las herramientas devuelven lo mismo);
   - el log sin datos personales;
@@ -1210,6 +1216,7 @@ _por completar_
 | D134 | Confirmar por MCP **solo con la aprobación de la persona** vía *elicitation*, en las dos versiones del protocolo; sin cliente que pregunte, falla. La respuesta va atada a esos argumentos exactos (aprobado). | No ofrecer `contratos_confirmar_campo` por MCP, o dejar que el modelo la apruebe. | Mantiene el principio 3 sin quitarle la función a quien se conecta. | 21 |
 | D135 | Por **stdio, las 7 herramientas**, en `out/mcp/` por defecto, con `--hoy`, `--usuario` y `--salida` (aprobado). | Trabajar en `out/` como el chat. | No se mezcla con el chat ni con la demo. | 21 |
 | D136 | **`/mcp` en línea solo con las 3 que leen**, sin estado, sin navegadores y solo para los nombres de servidor permitidos (aprobado). | Las 7, con carpeta y topes por conexión. | Está abierto a internet y sin contraseña: registrar y confirmar quedan donde ya tienen candados. | 21 |
+| D139 | **En línea, 5 herramientas** en vez de 3: se suman `contratos_extraer` y `contratos_validar`, que no tocan el maestro. Se aceptan pedidos con origen claude.ai y claude.com, y la guía explica el conector personalizado de Claude en un minuto (aprobado; amplía D136). | Dejar 3, o publicar las 7. | Desde Claude se puede revisar un contrato completo. Confirmar y registrar siguen donde la persona aprueba. Es el mismo patrón del agente «Registro como Proveedor», que se instalaba fácil. | 21 |
 | D137 | **`modulo/` se genera** (`exportar_modulo.py`) desde el prompt, el conocimiento, `reglas.yaml` y el registro; la guía, con una plantilla Jinja2. Una prueba y el CI revisan que esté al día (aprobado). | Escribirlo a mano. | Las copias a mano se desactualizan sin que nadie lo note. | 21 |
 | D138 | Los resultados por MCP llevan el mismo **`aviso_de_seguridad`** del Paso 15 (aprobado). | Devolverlos sin revisar. | El modelo de otra plataforma también lee correos con órdenes escondidas. | 21 |
 
@@ -1282,7 +1289,7 @@ _por completar_
 | `/docs` expone la API con una CSP abierta | Paso 19: `API_DOCS=false`. Paso 20: apagado en Render (da 404) | Nada |
 | Un reinicio de Render borra `out/` y vuelve a cero el tope de dólares del día | Topes por conversación y límite mensual en la consola de Anthropic | Un disco persistente si la demo se vuelve de uso real (D132) |
 | Un visitante falsea `X-Forwarded-For` y se salta los topes por visitante | Los topes del día no dependen de la IP | Tomar la IP que agrega el proxy, cuando Render documente cuántos saltos hay |
-| Alguien usa `/mcp` en línea para leer el buzón y el maestro de ejemplo | Paso 21: solo lectura y datos ficticios; no gasta en el modelo | Con datos reales, `/mcp` necesita inicio de sesión (el SDK trae OAuth) o apagarse con `API_MCP=false` |
+| Alguien usa `/mcp` en línea para leer el buzón y el maestro de ejemplo | Paso 21: no cambia el maestro, los datos son ficticios y no gasta en el modelo | Con datos reales, `/mcp` necesita inicio de sesión (el SDK trae OAuth) o apagarse con `API_MCP=false` |
 | Una aplicación MCP mal hecha responde «Aprobar» sin preguntarle a la persona | Paso 21: solo `true` aprueba y la respuesta va atada a esos argumentos | Usar solo aplicaciones de confianza; el servidor no puede ver si hubo una persona |
 | El plan gratuito se duerme y la primera visita tarda | Avisarlo en el README | Un plan pagado si la analista lo usa a diario |
 

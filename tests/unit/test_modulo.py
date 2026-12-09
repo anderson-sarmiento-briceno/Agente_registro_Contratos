@@ -78,7 +78,11 @@ def test_un_cambio_en_las_reglas_desactualiza_el_modulo(raiz_copia: Path) -> Non
 def test_la_guia_dice_que_hay_en_linea() -> None:
     texto = archivos_del_modulo(RAIZ_PROYECTO)[ARCHIVO_LEEME]
     assert "| `contratos_leer_buzon` | sí |" in texto
-    assert "| `contratos_registrar` | no (solo local) |" in texto
+    assert "| `contratos_extraer` | sí |" in texto
+    assert "| `contratos_registrar` | no (página o equipo) |" in texto
+    # La guía de un minuto: la URL lista para pegar en «Agregar conector personalizado».
+    assert "https://registro-contratos-onss.onrender.com/mcp" in texto
+    assert "Agregar conector personalizado" in texto
     assert "{{" not in texto  # la plantilla no dejó nada sin llenar
 
 

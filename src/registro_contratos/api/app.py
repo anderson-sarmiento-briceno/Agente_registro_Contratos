@@ -9,7 +9,7 @@ Rutas:
     GET  /api/reportes/alertas          descarga el reporte de alertas en Markdown
     GET  /api/health                    ¿está vivo el servidor? ¿hay modelo?
     GET  /docs                          la documentación interactiva que arma FastAPI
-    POST /mcp                           servidor MCP, solo herramientas que leen (Paso 21)
+    POST /mcp                           servidor MCP, sin las que cambian el maestro (Paso 21)
 
 Cómo se usa:
     uv run uvicorn registro_contratos.api.app:app --reload
@@ -95,6 +95,8 @@ registro_log = logging.getLogger(__name__)
 CARPETA_SESIONES = "sesiones"  # out/sesiones/<id>/ (D95)
 CARPETA_MCP_WEB = "mcp-web"  # out/mcp-web/: lo que deja /mcp en línea (D136)
 RUTA_MCP = "/mcp"
+# Los sitios desde los que Claude conecta un conector personalizado (D139).
+ORIGENES_MCP = ("https://claude.ai", "https://claude.com")
 CARPETA_WEB = RAIZ_PROYECTO / "web"  # la página del chat (Paso 17)
 
 # Windows a veces anota .js como "text/plain" en su registro, y Python toma ese tipo. Con
@@ -251,8 +253,9 @@ def crear_app(
     )
     carpeta_sesiones = carpeta_sesiones or raiz / CARPETA_SALIDA / CARPETA_SESIONES
 
-    # D136: el servidor MCP en línea (solo las herramientas que leen), en /mcp. Cada llamada
-    # trabaja en out/mcp-web/ con la fecha de ese momento; no toca las conversaciones.
+    # D136 y D139: el servidor MCP en línea (las 5 herramientas que no tocan el maestro), en
+    # /mcp. Cada llamada trabaja en out/mcp-web/ con la fecha de ese momento; no toca las
+    # conversaciones.
     def contexto_mcp() -> Contexto:
         return Contexto(
             raiz=raiz,
@@ -263,7 +266,7 @@ def crear_app(
         )
 
     servidor_mcp = (
-        crear_servidor_mcp(contexto_mcp, solo_lectura=True) if config.api_mcp else None
+        crear_servidor_mcp(contexto_mcp, en_linea=True) if config.api_mcp else None
     )
 
     @asynccontextmanager
@@ -496,8 +499,10 @@ def crear_app(
             transport_security=TransportSecuritySettings(
                 enable_dns_rebinding_protection=True,
                 allowed_hosts=config.hosts_mcp,
-                # Ningún navegador: /mcp es para aplicaciones de agentes, no para páginas.
-                allowed_origins=[],
+                # Ninguna página web, salvo Claude (D139): si Claude conecta el "conector
+                # personalizado" con la marca de origen de su sitio, se acepta. Una página
+                # de cualquier otro sitio recibe 403.
+                allowed_origins=list(ORIGENES_MCP),
             ),
         )
         # Se agrega la ruta tal cual (no se "monta" la aplicación en /): así las demás

@@ -28,8 +28,9 @@ MCP tiene dos generaciones del protocolo y el servidor atiende las dos:
 
 Dos formas de usarlo:
 - local, por stdio (scripts/servidor_mcp.py): las 7 herramientas (D135);
-- en línea, en /mcp del mismo servidor web: solo las que leen (D136), porque está abierto
-  a internet y sin contraseña.
+- en línea, en /mcp del mismo servidor web: las 5 que no tocan el maestro (D136, ampliada
+  en D139), porque está abierto a internet y sin contraseña. Confirmar y registrar quedan
+  en la página y en local, donde la persona aprueba.
 """
 
 import hashlib
@@ -60,11 +61,18 @@ from registro_contratos.observabilidad import registrar_guardarrail
 
 NOMBRE_SERVIDOR = "registro-contratos"
 
-# D136: lo que se ofrece en /mcp en línea. Ninguna escribe en el maestro ni en el
-# historial. (contratos_alertas deja su reporte en la carpeta de salida del servidor MCP,
-# que es solo para eso.)
-HERRAMIENTAS_DE_LECTURA = frozenset(
-    {"contratos_leer_buzon", "contratos_consultar_maestro", "contratos_alertas"}
+# D136 y D139: lo que se ofrece en /mcp en línea. Ninguna escribe en el maestro ni en el
+# historial. contratos_extraer guarda la extracción y contratos_alertas el reporte, pero en
+# la carpeta de salida del servidor MCP (out/mcp-web/), que es solo para eso.
+# contratos_confirmar_campo y contratos_registrar NO están: cambian el maestro.
+HERRAMIENTAS_EN_LINEA = frozenset(
+    {
+        "contratos_leer_buzon",
+        "contratos_extraer",
+        "contratos_validar",
+        "contratos_alertas",
+        "contratos_consultar_maestro",
+    }
 )
 
 # Primera versión del protocolo en la que la pregunta se devuelve (InputRequiredResult)
@@ -115,7 +123,7 @@ def crear_servidor_mcp(
     contexto_de_llamada: Callable[[], Contexto],
     *,
     registro: Registro = REGISTRO,
-    solo_lectura: bool = False,
+    en_linea: bool = False,
 ) -> Server[Any]:
     """Arma el servidor MCP.
 
@@ -123,14 +131,14 @@ def crear_servidor_mcp(
     fecha de hoy y quién confirma (lo pone quien arranca el servidor, nunca el modelo).
     Por stdio devuelve siempre el mismo contexto (una sola persona trabajando); en línea
     arma uno nuevo por llamada, con la fecha de ese momento.
-    `solo_lectura=True` deja solo HERRAMIENTAS_DE_LECTURA (D136, para /mcp en línea).
+    `en_linea=True` deja solo HERRAMIENTAS_EN_LINEA (D136 y D139, para /mcp en línea).
 
     Server[Any]: el parámetro de tipo del SDK es lo que guarda su "lifespan", que aquí no
     se usa; no tiene un tipo más preciso."""
     visibles = {
         h.nombre: h
         for h in registro.todas()
-        if not solo_lectura or h.nombre in HERRAMIENTAS_DE_LECTURA
+        if not en_linea or h.nombre in HERRAMIENTAS_EN_LINEA
     }
 
     async def listar(

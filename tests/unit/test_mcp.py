@@ -27,7 +27,7 @@ from registro_contratos.herramientas.base import REGISTRO
 from registro_contratos.herramientas.contexto import Contexto
 from registro_contratos.reutilizable.servidor_mcp import (
     CLAVE_APROBACION,
-    HERRAMIENTAS_DE_LECTURA,
+    HERRAMIENTAS_EN_LINEA,
     MENSAJE_NO_APROBADA,
     crear_servidor_mcp,
 )
@@ -74,12 +74,12 @@ def _llamar(
     *,
     modo: str = "auto",
     persona: Persona | None = None,
-    solo_lectura: bool = False,
+    en_linea: bool = False,
 ) -> list[types.CallToolResult]:
     """Abre el servidor sobre `raiz`, hace las llamadas en orden y devuelve sus resultados.
     Todas comparten el mismo contexto, como por stdio."""
     contexto = _contexto(raiz)
-    servidor = crear_servidor_mcp(lambda: contexto, solo_lectura=solo_lectura)
+    servidor = crear_servidor_mcp(lambda: contexto, en_linea=en_linea)
 
     async def correr() -> list[types.CallToolResult]:
         async with Client(servidor, mode=modo, elicitation_callback=persona) as cliente:
@@ -110,17 +110,24 @@ def test_la_lista_es_la_del_registro(raiz_copia: Path) -> None:
         assert mcp_h.input_schema == propia.esquema()
 
 
-def test_en_linea_solo_estan_las_de_lectura(raiz_copia: Path) -> None:
+def test_en_linea_estan_las_que_no_cambian_el_maestro(raiz_copia: Path) -> None:
+    # D139: en línea se puede revisar un mensaje completo (extraer y validar), pero no
+    # confirmar ni registrar.
     pasos: list[tuple[str, dict[str, Any]]] = [
+        ("contratos_extraer", {"mensaje_id": "msg-001"}),
+        ("contratos_validar", {"mensaje_id": "msg-001"}),
         ("contratos_consultar_maestro", {"pais": "CO"}),
         ("contratos_registrar", {"mensaje_id": "msg-001"}),
+        ("contratos_confirmar_campo", CONFIRMAR_VALOR),
     ]
-    resultados = _llamar(raiz_copia, pasos, solo_lectura=True)
-    assert not resultados[0].is_error
-    assert resultados[1].is_error
-    assert "no está disponible" in _texto(resultados[1])
-    assert not (raiz_copia / "out" / "sharepoint").exists()  # nada se registró
-    assert {"contratos_registrar", "contratos_confirmar_campo"}.isdisjoint(HERRAMIENTAS_DE_LECTURA)
+    extraer, validar, consultar, registrar, confirmar = _llamar(raiz_copia, pasos, en_linea=True)
+    assert not extraer.is_error and not validar.is_error and not consultar.is_error
+    assert json.loads(_texto(validar))["data"]["clasificacion"] == "nuevo"
+    for negada in (registrar, confirmar):
+        assert negada.is_error
+        assert "no está disponible" in _texto(negada)
+    assert not (raiz_copia / "out" / "sharepoint").exists()  # el maestro no se tocó
+    assert {"contratos_registrar", "contratos_confirmar_campo"}.isdisjoint(HERRAMIENTAS_EN_LINEA)
 
 
 # --- Ejecución por el registro ------------------------------------------------------------
@@ -258,11 +265,17 @@ def test_mcp_en_linea_atiende_y_rechaza_navegadores(raiz_copia: Path) -> None:
         navegador = cliente.post(
             "/mcp", json=INICIAR, headers={**ENCABEZADOS_MCP, "Origin": "https://otra.example"}
         )
+        # D139: si Claude conecta el conector con la marca de su sitio, se acepta.
+        desde_claude = [
+            cliente.post("/mcp", json=INICIAR, headers={**ENCABEZADOS_MCP, "Origin": origen})
+            for origen in ("https://claude.ai", "https://claude.com")
+        ]
         # Las demás rutas siguen igual: un método no permitido sigue siendo 405.
         assert cliente.post("/api/health").status_code == 405
     assert bien.status_code == 200
     assert bien.json()["result"]["serverInfo"]["name"] == "registro-contratos"
     assert navegador.status_code == 403
+    assert [r.status_code for r in desde_claude] == [200, 200]
 
 
 def test_mcp_en_linea_se_apaga(raiz_copia: Path) -> None:

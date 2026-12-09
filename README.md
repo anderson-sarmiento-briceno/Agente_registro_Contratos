@@ -15,7 +15,7 @@
 ![mypy](https://img.shields.io/badge/mypy-estricto-1F5082)
 ![ruff](https://img.shields.io/badge/estilo-ruff-D7FF64?logo=ruff&logoColor=black)
 
-[**🚀 Probar la demo**](https://registro-contratos-onss.onrender.com) · [**📐 Plan**](PLAN-agente-registro-contratos.md) · [**🛠️ Cómo se construyó**](SOLUCION.md) · [**🧩 Módulo MCP**](modulo/LEEME.md)
+[**🚀 Probar la demo**](https://registro-contratos-onss.onrender.com) · [**🔌 Conectar en Claude**](#-usarlo-desde-otra-plataforma-de-agentes) · [**📐 Plan**](PLAN-agente-registro-contratos.md) · [**🛠️ Cómo se construyó**](SOLUCION.md)
 
 </div>
 
@@ -146,14 +146,23 @@ El repositorio trae todo para **Render** (plan gratuito):
 
 ## 🧩 Usarlo desde otra plataforma de agentes
 
-Las mismas herramientas se ofrecen como **servidor MCP**, para Claude Code, Claude Desktop o cualquier cliente compatible:
+Las mismas herramientas se ofrecen como **servidor MCP**. **Se conecta en un minuto, sin instalar nada:**
+
+> [!TIP]
+> En **Claude** → **Configuración → Conectores → Agregar conector personalizado**
+>
+> - **Nombre:** `Registro de Contratos`
+> - **URL:** `https://registro-contratos-onss.onrender.com/mcp`
+> - **Autenticación:** sin inicio de sesión → **Agregar**
+>
+> En **Claude Code**: `claude mcp add --transport http registro-contratos https://registro-contratos-onss.onrender.com/mcp`
 
 | Modo | Herramientas | Dónde |
 |---|---|---|
-| 💻 Local (stdio) | Las 7 | `scripts/servidor_mcp.py` |
-| 🌐 En línea | Solo las 3 de lectura | `https://registro-contratos-onss.onrender.com/mcp` |
+| 🌐 En línea | Las 5 que no cambian el maestro: leer el buzón, extraer, validar, alertas y consultar | `https://registro-contratos-onss.onrender.com/mcp` |
+| 💻 En el equipo (stdio) | Las 7, también confirmar y registrar | `scripts/servidor_mcp.py` |
 
-El prompt y el conocimiento se exportan a [`modulo/`](modulo/LEEME.md) (`agent.md` y `SKILL.md`), generados desde las mismas fuentes. Confirmar un campo **sigue exigiendo a la persona**: la aplicación se lo pregunta con un formulario.
+El modelo lo pone la cuenta de Claude de quien se conecta: el servidor no usa ninguna clave. Confirmar un campo **sigue exigiendo a la persona**: en línea no se puede, y en el equipo la aplicación se lo pregunta con un formulario. El prompt y el conocimiento se exportan a [`modulo/`](modulo/LEEME.md) (`agent.md` y `SKILL.md`), generados desde las mismas fuentes. Guía completa: [modulo/LEEME.md](modulo/LEEME.md).
 
 ---
 

@@ -32,7 +32,7 @@ from registro_contratos.dominio.alertas import CARPETA_PLANTILLAS
 from registro_contratos.dominio.archivos import escribir_texto_seguro
 from registro_contratos.dominio.reglas import Reglas, cargar_reglas, ruta_reglas
 from registro_contratos.herramientas.base import REGISTRO, Registro
-from registro_contratos.reutilizable.servidor_mcp import HERRAMIENTAS_DE_LECTURA, NOMBRE_SERVIDOR
+from registro_contratos.reutilizable.servidor_mcp import HERRAMIENTAS_EN_LINEA, NOMBRE_SERVIDOR
 
 CARPETA_MODULO = "modulo"
 ARCHIVO_AGENTE = "agent.md"
@@ -140,7 +140,7 @@ def leeme_md(instrucciones: Instrucciones, herramientas: list[str], en_linea: st
     return entorno.get_template(PLANTILLA_LEEME).render(
         aviso=AVISO_GENERADO.format(fuente=f"plantillas/{PLANTILLA_LEEME}"),
         herramientas=herramientas,
-        de_lectura=HERRAMIENTAS_DE_LECTURA,
+        en_linea_disponibles=HERRAMIENTAS_EN_LINEA,
         servidor=NOMBRE_SERVIDOR,
         en_linea=en_linea,
         version_prompt=instrucciones.prompt.encabezado.version,
