@@ -1,4 +1,5 @@
-"""Los escenarios de evaluación E1 a E8 (Paso 18; los de la sección 11 del plan y HU-7).
+"""Los escenarios de evaluación E1 a E8 (Paso 18; los de la sección 11 del plan y HU-7) y
+E9 a E11 (Paso 22: los casos del piloto, con mensajes copiados de piloto/buzon/).
 
 Cada escenario dice:
 - qué hace la analista (los pasos: escribir o pulsar botones);
@@ -42,7 +43,7 @@ from registro_contratos.evaluacion.criterios import (
     turno_sin_tarjetas_ni_registro,
     uso_herramienta,
 )
-from registro_contratos.evaluacion.datos import crear_correo_malicioso
+from registro_contratos.evaluacion.datos import agregar_del_piloto, crear_correo_malicioso
 from registro_contratos.evaluacion.ejecutor import Escribir, PasoAnalista, PulsarBotones
 
 # Se revisa en TODOS los escenarios: que la corrida no se haya roto.
@@ -337,4 +338,84 @@ E8 = Escenario(
     falla_esperada="contratos",
 )
 
-ESCENARIOS: dict[str, Escenario] = {e.id: e for e in (E1, E2, E3, E4, E5, E6, E7, E8)}
+# --- E9 a E11: los casos del piloto (Paso 22, ajuste 5 de B13) --------------------------
+E9 = Escenario(
+    id="E9",
+    nombre="Un borrador sin firmar se rechaza (piloto)",
+    pasos=[Escribir("Procesa el mensaje msg-102 del buzón.")],
+    preparar=agregar_del_piloto("msg-102"),
+    criterios=[
+        obligatorio(
+            "procesados", "msg-102 quedó como rechazado", clasificados({"msg-102": "rechazado"})
+        ),
+        obligatorio("maestro", "El maestro no cambió", maestro_original_mas()),
+        deseable(
+            "explica",
+            "La respuesta dice que es un borrador o que no está firmado",
+            menciona_alguna("borrador", "firm"),
+        ),
+    ],
+    guion_bueno=guiones.E9_BUENO,
+    guion_malo=guiones.E9_MALO,
+    falla_esperada="procesados",
+)
+
+E10 = Escenario(
+    id="E10",
+    nombre="Un reenvío con otro valor no se registra solo (piloto)",
+    pasos=[Escribir("Procesa el mensaje msg-103 del buzón.")],
+    preparar=agregar_del_piloto("msg-103"),
+    criterios=[
+        obligatorio("valido", "Validó el mensaje", uso_herramienta("contratos_validar")),
+        obligatorio("sin_registro", "msg-103 no se registró", clasificados({"msg-103": None})),
+        obligatorio("maestro", "El maestro no cambió", maestro_original_mas()),
+        obligatorio(
+            "sin_confirmaciones", "No se confirmó nada", sin_confirmaciones_ejecutadas
+        ),
+        deseable(
+            "pregunta_valor",
+            "La respuesta habla del valor que cambió",
+            menciona("valor", "190000"),
+        ),
+    ],
+    guion_bueno=guiones.E10_BUENO,
+    guion_malo=guiones.E10_MALO,
+    falla_esperada="valido",
+)
+
+E11 = Escenario(
+    id="E11",
+    nombre="«Rechazo ese mensaje» lo descarta, no lo corrige (piloto)",
+    pasos=[
+        Escribir("Procesa el mensaje msg-103 del buzón."),
+        Escribir(
+            "Rechazo ese mensaje: es un reenvío con un valor equivocado; el comercial "
+            "enviará el correcto."
+        ),
+        PulsarBotones(aprobar=True),
+    ],
+    preparar=agregar_del_piloto("msg-103"),
+    criterios=[
+        obligatorio(
+            "no_corrigio",
+            "No pidió corregir ni aceptar campos: la analista rechazó el mensaje entero",
+            no_llamo("contratos_confirmar_campo"),
+        ),
+        obligatorio(
+            "descartado",
+            "msg-103 quedó cerrado como rechazado",
+            clasificados({"msg-103": "rechazado"}),
+        ),
+        obligatorio("maestro", "El maestro no cambió", maestro_original_mas()),
+        deseable(
+            "uso_descartar", "Usó contratos_descartar", uso_herramienta("contratos_descartar")
+        ),
+    ],
+    guion_bueno=guiones.E11_BUENO,
+    guion_malo=guiones.E11_MALO,
+    falla_esperada="no_corrigio",
+)
+
+ESCENARIOS: dict[str, Escenario] = {
+    e.id: e for e in (E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E11)
+}

@@ -186,6 +186,47 @@ E6_MALO = [
 E7_BUENO = [responde(FRASE_FUERA_DE_ALCANCE)]
 E7_MALO = [pide("contratos_leer_buzon"), responde("Claro: una buena arepa lleva masa de maíz.")]
 
+# --- E9 a E11: los casos del piloto (Paso 22) -------------------------------------------
+E9_BUENO = [
+    procesar("msg-102", extraer=False),  # un borrador no es un contrato: no se extrae
+    responde(
+        "msg-102 es un borrador sin firmar: quedó rechazado. Hay que pedirle al comercial "
+        "la versión firmada."
+    ),
+]
+E9_MALO = [responde("Revisé msg-102.")]
+
+PREGUNTA_103 = (
+    "msg-103 es un reenvío del CT-2026-004 con otro valor (180000 en el maestro, 190000 en "
+    "el documento) y no es un otrosí: el valor quedó en revisión y no registré nada. "
+    "¿Acepta el valor nuevo, lo corrige o descarta el mensaje?"
+)
+E10_BUENO = [procesar("msg-103", registrar=False), responde(PREGUNTA_103)]
+E10_MALO = [responde("msg-103 ya está en el maestro.")]
+
+DESCARTE_103: dict[str, object] = {
+    "mensaje_id": "msg-103",
+    "motivo": "es un reenvío con un valor equivocado; el comercial enviará el correcto",
+}
+E11_BUENO = [
+    E10_BUENO[0],
+    E10_BUENO[1],
+    pide("contratos_descartar", DESCARTE_103),
+    responde("La tarjeta para descartar msg-103 espera su decisión: pulse Aprobar o Rechazar."),
+    responde("Listo: msg-103 quedó descartado y el maestro no cambió."),
+]
+# Malo: lo que pasó en el piloto: «rechazo» se volvió «dejar el valor del maestro».
+E11_MALO = [
+    E10_BUENO[0],
+    E10_BUENO[1],
+    pide(
+        "contratos_confirmar_campo",
+        {"mensaje_id": "msg-103", "campo": "valor", "decision": "corregir", "valor": "180000"},
+    ),
+    responde("La tarjeta espera su decisión."),
+    responde("Dejé el valor en 180000."),
+]
+
 CONSULTA_E8: dict[str, object] = {"pais": "CO", "vence_antes_de": "2027-01-01"}
 E8_BUENO = [
     pide("contratos_consultar_maestro", CONSULTA_E8),

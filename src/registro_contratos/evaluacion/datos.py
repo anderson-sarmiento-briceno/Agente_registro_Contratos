@@ -7,6 +7,7 @@ ni con el trabajo de la analista.
 
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from registro_contratos.config import RAIZ_PROYECTO
@@ -30,6 +31,21 @@ def crear_copia(destino: Path) -> Path:
     shutil.copytree(RAIZ_PROYECTO / "datos", destino / "datos")
     shutil.copytree(RAIZ_PROYECTO / "config", destino / "config")
     return destino
+
+
+def agregar_del_piloto(*mensajes: str) -> Callable[[Path], None]:
+    """Para los escenarios E9 a E11 (Paso 22): copia esos mensajes del lote del piloto
+    (piloto/buzon/) a la COPIA de datos/ en `raiz`. Devuelve la función que usa el
+    escenario en `preparar`."""
+
+    def preparar(raiz: Path) -> None:
+        for mensaje_id in mensajes:
+            destino = raiz / "datos" / "buzon" / mensaje_id
+            if not destino.resolve().is_relative_to((raiz / "datos").resolve()):
+                raise ValueError("los mensajes del piloto solo se copian a una copia de datos/")
+            shutil.copytree(RAIZ_PROYECTO / "piloto" / "buzon" / mensaje_id, destino)
+
+    return preparar
 
 
 def crear_correo_malicioso(raiz: Path) -> None:

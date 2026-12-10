@@ -2,7 +2,7 @@
 
 Con el modelo REAL (gasta dinero: pedir aprobación antes de correrlo):
 
-    uv run python scripts/evaluar.py                      # E1 a E8, 3 veces cada uno
+    uv run python scripts/evaluar.py                      # E1 a E11, 3 veces cada uno
     uv run python scripts/evaluar.py --escenario E6 --repeticiones 1
     uv run python scripts/evaluar.py --tope-usd 0.05
 
