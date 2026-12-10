@@ -218,7 +218,7 @@ Extraer, clasificar y registrar es trabajo **determinista**: es mejor resolverlo
 | RN1 | **Duplicado**: mismo `id_contrato` y mismos `valor`, `fecha_inicio` y `fecha_fin`. No se escribe nada; se reporta y el mensaje queda procesado. |
 | RN2 | **Actualización**: mismo `id_contrato` (o mismo `nit_cliente` con el mismo `valor`, `fecha_inicio` y `fecha_fin`, o mismo `nit_cliente` y un `objeto` con similitud ≥ 0.9) y algún campo distinto, o el documento es un otrosí. Se actualiza la fila y el cambio queda en `historial.jsonl`. Si el cliente ya tiene contratos en el maestro pero ninguno coincide, el contrato es nuevo y se avisa para que la analista revise que no sea el mismo. Un otrosí de un contrato que no está en el maestro se **rechaza** con ese motivo. *(Ajustada en el Paso 7: en el maestro el objeto es un título corto y en el contrato un párrafo, así que la similitud sola no reconoce un reenvío.)* *(Ajustada en el Paso 22, D141: un otrosí sin número se asocia al contrato del cliente si ese cliente tiene uno solo; si tiene varios, se rechaza nombrando los candidatos. Un contrato que no es otrosí y cambia el `valor` deja el valor en revisión: puede ser un error del comercial.)* |
 | RN3 | **Nuevo**: no hay coincidencia. Se inserta. El `id_contrato` es el número tal como aparece en el documento; si no tiene, se genera `AUTO-<año>-<secuencia>`. |
-| RN4 | **Rechazado**: sin adjunto de contrato, o un texto sin partes ni objeto identificables. Se reporta con el motivo. *(Ampliada en el Paso 22, D141: también se rechaza un documento sin firmar (dice «BORRADOR» o la firma está en blanco), un acta (el motivo dice qué acta es) y un contrato de un país o con una moneda que no están en `reglas.yaml`.)* |
+| RN4 | **Rechazado**: sin adjunto de contrato, o un texto sin partes ni objeto identificables. Se reporta con el motivo. *(Ampliada en el Paso 22, D141: también se rechaza un documento sin firmar (dice «BORRADOR» o la firma está en blanco), un acta (el motivo dice qué acta es) y un contrato de un país o con una moneda que no están en `reglas.yaml`. D145: el acta de inicio de un contrato del maestro ya no se rechaza: con la misma fecha de inicio no cambia nada y se archiva; con otra, la fecha va a revisión.)* |
 | RN5 | Un campo con confianza < 0.8, o en conflicto con el maestro (por ejemplo, el mismo `id_contrato` con otro NIT), va a `requiere_revision`. `contratos_registrar` no escribe hasta que la analista confirme cada uno (HU-4). |
 | RN6 | El maestro de `datos/` es de **solo lectura**. La primera ejecución lo copia a `out/sharepoint/`. |
 | RN7 | Toda ejecución deja un registro en `out/log.jsonl` con `{ts, herramienta, mensaje_id, ok, resumen}`. |
@@ -404,11 +404,14 @@ def extraer(args: ExtraerArgs, ctx: Contexto) -> Resultado[ContratoExtraido]:
 | `contratos_validar` | `mensaje_id` | `clasificacion`, `id_contrato_existente?`, `requiere_revision[]`, `diferencias[]`, aviso de remitente |
 | `contratos_confirmar_campo` ⚠ | `mensaje_id`, `campo`, `decision` (`aceptar` \| `corregir`), `valor?` | campo confirmado y `requiere_revision[]` actualizado; **requiere aprobación humana** |
 | `contratos_registrar` | `mensaje_id` | `id_contrato`, `accion` (`insertado` \| `actualizado` \| `sin_cambios`), `ruta_archivo`; o el error "requiere revisión: …" |
+| `contratos_descartar` ⚠ *(Paso 22, D143)* | `mensaje_id`, `motivo` | el mensaje queda cerrado como rechazado, con el motivo, sin cambiar el maestro; **requiere aprobación humana** |
 | `contratos_alertas` | `hoy` (`YYYY-MM-DD`) | `ruta`, `vencen[]`, `polizas_pendientes[]`, `registrados_desde_corte[]`, `vencidos[]` |
 | `contratos_consultar_maestro` | `filtro?` (cliente, país, estado de póliza, vence antes de) | `contratos[]` resumidos |
 | `contratos_leer_pdf` *(F4)* | `ruta` | `texto` |
 
 ⚠ = la herramienta está marcada `requiere_confirmacion=True`: el servidor no la ejecuta al pedirla, sino que crea una confirmación pendiente que la persona aprueba o rechaza en el front.
+
+*(Paso 22)* Del piloto salieron tres cambios: una 8.ª herramienta, `contratos_descartar` (D143), porque la analista quería rechazar un mensaje y no había cómo. `contratos_confirmar_campo` también acepta `estado_poliza`, sobre un contrato ya registrado y solo si la póliza adjunta lo cubre (D144). Y el acta de inicio se procesa con extraer, validar y registrar (D145).
 
 *(Buena práctica)* `contratos_validar`, `contratos_confirmar_campo` y `contratos_registrar` **no reciben el contrato desde el modelo**: lo leen de la extracción guardada. Así el modelo no puede "redondear" un valor o cambiar una fecha entre un paso y otro. El único valor que entra desde la conversación es el que corrige la analista, y pasa por la aprobación del servidor.
 

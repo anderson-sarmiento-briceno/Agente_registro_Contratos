@@ -3,7 +3,7 @@ funcionan (Paso 11). Gasta muy poco: unos miles de tokens con claude-haiku-5-5.
 
 Qué hace:
   - le envía el prompt real del agente (desde el Paso 12: comportamiento, conocimiento y
-    valores de reglas.yaml), le ofrece las 7 herramientas y le hace una pregunta;
+    valores de reglas.yaml), le ofrece todas las herramientas y le hace una pregunta;
   - muestra qué herramientas PIDIÓ, en orden y con sus argumentos, y su texto si escribió;
   - muestra los tokens usados (también los de caché) y un costo aproximado.
 Qué NO hace:

@@ -27,7 +27,8 @@ MCP tiene dos generaciones del protocolo y el servidor atiende las dos:
   (`elicit_form`) y espera la respuesta.
 
 Dos formas de usarlo:
-- local, por stdio (scripts/servidor_mcp.py): las 7 herramientas (D135);
+- local, por stdio (scripts/servidor_mcp.py): todas las herramientas (D135; desde el
+  Paso 22 son 8, con contratos_descartar, D143);
 - en línea, en /mcp del mismo servidor web: las 5 que no tocan el maestro (D136, ampliada
   en D139), porque está abierto a internet y sin contraseña. Confirmar y registrar quedan
   en la página y en local, donde la persona aprueba.

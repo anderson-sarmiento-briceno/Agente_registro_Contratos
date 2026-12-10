@@ -1,4 +1,4 @@
-"""El servidor MCP local, por stdio (Paso 21, D135): las 7 herramientas del agente para
+"""El servidor MCP local, por stdio (Paso 21, D135): todas las herramientas del agente para
 otra aplicación de agentes (Claude Code, Claude Desktop…), sin pasar por nuestra página.
 
 No se corre a mano: lo arranca la aplicación que se conecta, con la configuración que

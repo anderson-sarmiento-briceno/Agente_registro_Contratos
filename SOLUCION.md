@@ -522,7 +522,16 @@
   - un reenvío que cambia el valor sin otrosí deja el valor en revisión.
 - **Prompt v6** (D142): un aviso de «el cliente ya tiene otro contrato» ya no frena el registro. Si la analista ya decidió cada campo, el agente abre las tarjetas sin volver a preguntar por texto.
 - **La tarjeta dice de dónde sale el valor** (D142): «…; el documento decía «190000»» en vez de «antes «190000»», que la analista leyó como si fuera el valor del maestro.
-- **Pruebas:** 689 de Python y 15 de JavaScript. Gasto total del paso ≈ US$0,09:
+- **Después, la lista de ajustes de B13** (cada uno con su commit y sus pruebas):
+  - la analista puede **descartar** un mensaje con una tarjeta (`contratos_descartar`, D143);
+  - la **póliza que llega adjunta** se lee y la analista la marca vigente con una tarjeta (D144);
+  - el **acta de inicio** se compara con el maestro (D145);
+  - el **acuse** para cada comercial queda escrito en `out/acuses/` (`scripts/acuses.py`);
+  - **E9 a E11** evalúan los casos del piloto;
+  - la guía del conector pide una conversación nueva, fuera de otros proyectos.
+
+  El prompt quedó en la v7 y el conocimiento en la v3. Por ejemplo, en el piloto, msg-105 (el acta del CT-2026-006, con la misma fecha) ya no se rechaza: se archiva junto al contrato.
+- **Pruebas:** 740 de Python y 15 de JavaScript. Gasto total del paso ≈ US$0,09:
   - el chat del piloto, ≈ US$0,009;
   - la ronda de evaluaciones con el prompt v5, ≈ US$0,054;
   - la ronda con el v6, ≈ US$0,025.
@@ -1073,8 +1082,8 @@ uv run python scripts/servidor_mcp.py --hoy 2026-09-03 --usuario laura   # lo ar
 ```
                     ┌─ agente (página, chat) ─┐
 REGISTRO de las ────┤                          ├──▶ dominio/ ──▶ datos/ (lee) · out/ (escribe)
-7 herramientas      └─ servidor MCP ──────────┘
-                        ├─ stdio (scripts/servidor_mcp.py): las 7 · confirmar pregunta a la persona
+8 herramientas      └─ servidor MCP ──────────┘
+                        ├─ stdio (scripts/servidor_mcp.py): las 8 · confirmar y descartar preguntan a la persona
                         └─ /mcp en línea: las 5 que no cambian el maestro (conector de Claude)
 
 agente/prompt.md ─────────┐
@@ -1082,6 +1091,7 @@ knowledge/ + reglas.yaml ─┼─ scripts/exportar_modulo.py ──▶ modulo/a
 REGISTRO ─────────────────┘                                  (una prueba revisa que estén al día)
 ```
 
+- *(Paso 22)* `contratos_descartar` (D143) es la 8.ª herramienta. Por stdio también pide la aprobación de la persona; en línea no está, porque escribe.
 - **Por qué no se desincroniza:** el servidor MCP no declara herramientas propias, sino que lee el mismo registro. `modulo/` se genera desde las fuentes y el CI falla si quedó viejo.
 - **Cómo conectarlo:** ver `modulo/LEEME.md`.
   - **En línea:** se pega la URL de `/mcp` como conector personalizado de Claude.
@@ -1136,17 +1146,25 @@ REGISTRO ─────────────────┘                 
 
 Los reportes están en `evals/reportes/` (`2026-12-09-1837-prompt-v5` y `2026-12-09-1846-prompt-v6`).
 
-**Lista de ajustes, por prioridad:**
+**Lista de ajustes, por prioridad, y cómo quedó cada uno:**
 
-| # | Ajuste | Por qué | Prioridad |
-|---|---|---|---|
-| 1 | **Descartar un mensaje** sin registrarlo: una herramienta con tarjeta, que lo marque procesado con el motivo que da la analista | Con msg-103 la analista quería rechazar el reenvío y no había cómo: el agente solo puede aceptar o corregir el valor | Alta |
-| 2 | **Leer la póliza adjunta** y, si coincide con el contrato, proponer `estado_poliza = vigente` para que la analista lo confirme | msg-107 trae la póliza y queda pendiente: la alerta de pólizas sale con un falso pendiente | Alta |
-| 3 | **Procesar las actas**: inicio (confirma la fecha de inicio), terminación y liquidación (cierran el contrato) | La regla de gobierno pide enviarlas y hoy solo se rechazan | Media |
-| 4 | **Acuse automático al comercial** (punto 3 de B9) | Necesita la integración con el correo (B10) | Media |
-| 5 | **Escenarios de evaluación con los casos del piloto**: un borrador, un reenvío con otro valor y un «rechazo» de la analista | Para que un cambio de prompt no vuelva a romper lo que el piloto enseñó (B17) | Media |
-| 6 | **Agregar países y monedas** cuando la gerencia lo decida (por ejemplo, México) | Hoy se rechazan con un motivo claro; basta editar `reglas.yaml` | Baja |
-| 7 | **Guía del conector de Claude:** usar una conversación nueva fuera de otros proyectos | En la prueba, Claude mezcló las herramientas de otro proyecto y mostró 3 en vez de 5. La parte de «sin autenticación» ya está en la guía | Baja |
+| # | Ajuste | Por qué | Prioridad | Estado |
+|---|---|---|---|---|
+| 1 | **Descartar un mensaje** sin registrarlo: una herramienta con tarjeta, que lo marque procesado con el motivo que da la analista | Con msg-103 la analista quería rechazar el reenvío y no había cómo: el agente solo puede aceptar o corregir el valor | Alta | ✅ `contratos_descartar` (D143) |
+| 2 | **Leer la póliza adjunta** y, si coincide con el contrato, proponer `estado_poliza = vigente` para que la analista lo confirme | msg-107 trae la póliza y queda pendiente: la alerta de pólizas sale con un falso pendiente | Alta | ✅ Se registra pendiente, se avisa, y la analista la marca vigente con una tarjeta (D144) |
+| 3 | **Procesar las actas**: inicio (confirma la fecha de inicio), terminación y liquidación (cierran el contrato) | La regla de gobierno pide enviarlas y hoy solo se rechazan | Media | ✅ Solo el acta de inicio (D145). Terminación y liquidación necesitan una columna de estado en el maestro: queda para después |
+| 4 | **Acuse automático al comercial** (punto 3 de B9) | Necesita la integración con el correo (B10) | Media | ◐ El texto queda listo en `out/acuses/` (`scripts/acuses.py`). Falta enviarlo: integración con el correo |
+| 5 | **Escenarios de evaluación con los casos del piloto**: un borrador, un reenvío con otro valor y un «rechazo» de la analista | Para que un cambio de prompt no vuelva a romper lo que el piloto enseñó (B17) | Media | ✅ E9, E10 y E11 con guiones en el CI. Ronda real pendiente de aprobación |
+| 6 | **Agregar países y monedas** cuando la gerencia lo decida (por ejemplo, México) | Hoy se rechazan con un motivo claro; basta editar `reglas.yaml` | Baja | ⏸ Espera la decisión de la gerencia |
+| 7 | **Guía del conector de Claude:** usar una conversación nueva fuera de otros proyectos | En la prueba, Claude mezcló las herramientas de otro proyecto y mostró 3 en vez de 5. La parte de «sin autenticación» ya está en la guía | Baja | ✅ En `modulo/LEEME.md` y el README |
+
+*Cómo funciona cada ajuste hecho:*
+- **Descartar (D143):** si la analista dice «rechazo ese mensaje», el agente pide `contratos_descartar` con el motivo. La tarjeta dice: «Se cerrará msg-103 (CT-2026-004) sin cambiar el maestro…». Al aprobarla, el mensaje queda como rechazado con el motivo, y el historial dice quién lo descartó.
+- **Póliza adjunta (D144):** se leen el número de la póliza, el contrato que ampara, los tipos y hasta cuándo es vigente. Si cubre cada tipo exigido hasta el fin del contrato, al registrar se avisa. Con la tarjeta «Se escribirá «vigente» en estado_poliza de CT-2026-021…», la póliza se archiva al lado del contrato. Si no cubre, el aviso dice por qué (por ejemplo, «vence el 2027-06-30 y el contrato termina el 2027-08-31»).
+- **Acta de inicio (D145):** se leen solo el número del contrato y la fecha.
+  - Con la misma fecha del maestro, no cambia nada y se archiva (`CT-2026-006_acta-inicio.txt`).
+  - Con otra fecha, `fecha_inicio` va a revisión y la analista decide. La fecha de fin no se recalcula sola, y se avisa.
+- **Acuses:** por ejemplo, «Quedó registrado en el maestro de contratos como CT-2026-015. La póliza del CT-2026-015 está pendiente (cumplimiento)…».
 
 ## B14 · Cobertura de historias de usuario
 **Se alimenta de:** Pasos 3 a 18.
@@ -1303,6 +1321,9 @@ Los reportes están en `evals/reportes/` (`2026-12-09-1837-prompt-v5` y `2026-12
 | D140 | **La página dice por qué se perdió una conversación.** `/api/health` trae un id que cambia en cada arranque (`instance_id`) y los minutos de vencimiento (`session_minutes`). Si el servidor responde «esa conversación no existe», la página compara el id y pone una línea divisoria: «el servidor se reinició» o «venció tras 2 horas sin uso», y si el último mensaje no se atendió. El vencimiento sigue en 120 minutos (aprobado). | Alargar el vencimiento; reenviar solo el mensaje a una conversación nueva. | En la prueba en Render la conversación se perdió en menos de un minuto por un redespliegue, no por el tiempo, y la página decía «venció». Reenviar solo el mensaje haría que el agente actúe sin el contexto de antes. | 21 |
 | D141 | **Ajustes del piloto**, con su prueba cada uno: borrador o firma en blanco → rechazado «sin firmar»; el acta se nombra en el motivo; identificador de otro país (RFC…) y `otras_monedas` en `reglas.yaml` v2 → rechazado con un motivo claro; «1°» en las fechas; otrosí sin número → el único contrato del cliente (si tiene varios, se rechaza con los candidatos); el párrafo del plazo con fechas; cifras enteras sin decimales (520000, no 520000.00); un contrato (no otrosí) que cambia el valor deja el valor en revisión (aprobado; RN2 y RN4 anotadas en el plan). | Dejar los casos para después del MVP, o adivinar el país y la moneda. | Cada uno salió de un mensaje del piloto que el agente procesaba mal, y ninguno inventa un valor. | 22 |
 | D142 | **Prompt v6 y texto de la tarjeta:** el aviso «el cliente ya tiene otro contrato» no frena el registro; si la analista ya decidió, las tarjetas se abren sin volver a preguntar. La tarjeta nombra el origen del valor que se reemplaza: «el documento decía», «el documento no lo decía» o «antes se había confirmado» (aprobado). | Dejar el prompt v5, que fallaba 1 de 3 en E1 y E3 por exceso de cautela; dejar «antes «X»». | Con «antes» la analista creyó que X estaba en el maestro. El v6 pasó 6 de 6. | 22 |
+| D143 | **`contratos_descartar`, la 8.ª herramienta**, con tarjeta Aprobar/Rechazar: cierra un mensaje sin tocar el maestro. Queda como rechazado en `procesados.json`, con el motivo, y una línea `descartar` en el historial con quién lo aprobó. Las claves nuevas solo aparecen al descartar. No está en `/mcp` en línea (aprobado; el plan define 7, anotado en §9.1). | Un argumento «descartar» dentro de `contratos_registrar`, que no tiene tarjeta. | En el piloto, «rechazo» se volvió «corregir el valor». Una herramienta propia se ve clara en la pantalla y en el log, y la persona la aprueba. | 22 |
+| D144 | **La póliza adjunta se lee y se propone.** El contrato se registra con la póliza «pendiente», como siempre (RN9), y el aviso dice si la póliza adjunta lo cubre. `contratos_confirmar_campo` acepta `estado_poliza`, solo con `aceptar` y sobre el contrato ya registrado: pasa a «vigente», archiva la póliza y deja historial (aprobado). | Dejar `estado_poliza` en revisión antes de registrar, o solo avisar. | Un detalle de la póliza no debe frenar el registro del contrato, y el cambio a vigente lo respalda un documento y lo aprueba una persona. | 22 |
+| D145 | **El acta de inicio se procesa.** Se extraen solo el número y la fecha; cliente, NIT y país quedan en None (solo en un acta). Con la misma fecha, «duplicado» y se archiva; con otra, actualización con `fecha_inicio` en revisión. Las actas de terminación y liquidación se siguen rechazando, nombrando el acta (aprobado). | Procesar también terminación y liquidación con una columna `estado` nueva en el maestro. | Agregar una columna cambia el formato del maestro, la demo y los golden; el acta de inicio no. | 22 |
 | D137 | **`modulo/` se genera** (`exportar_modulo.py`) desde el prompt, el conocimiento, `reglas.yaml` y el registro; la guía, con una plantilla Jinja2. Una prueba y el CI revisan que esté al día (aprobado). | Escribirlo a mano. | Las copias a mano se desactualizan sin que nadie lo note. | 21 |
 | D138 | Los resultados por MCP llevan el mismo **`aviso_de_seguridad`** del Paso 15 (aprobado). | Devolverlos sin revisar. | El modelo de otra plataforma también lee correos con órdenes escondidas. | 21 |
 
@@ -1359,6 +1380,9 @@ Los reportes están en `evals/reportes/` (`2026-12-09-1837-prompt-v5` y `2026-12
 - *(Paso 22)* Un documento está sin firmar si dice «BORRADOR» o «NO FIRMAR» en las líneas del título, o si la línea de la firma está en blanco. Una palabra «borrador» dentro del objeto no cuenta.
 - *(Paso 22)* Un otrosí sin número es del contrato del cliente solo si ese cliente tiene **un único** contrato en el maestro. Con varios, se rechaza y se nombran los candidatos para que la analista decida.
 - *(Paso 22)* Un contrato que llega otra vez con otro valor, sin ser un otrosí, puede ser un error del comercial: el valor nuevo no se acepta sin la analista.
+- *(Paso 22)* Una póliza se reconoce por su título («PÓLIZA …» al comienzo) y ampara el contrato cuyo número aparece en la misma línea que la palabra «contrato». Las pólizas reales de cada aseguradora pueden escribirse distinto; lo que no se lee queda vacío y no se propone nada.
+- *(Paso 22)* La fecha de un acta de inicio es la primera fecha del texto («En Cali, el veinte (20) de febrero de 2026…»).
+- *(Paso 22)* El acuse se escribe para el comercial que envió el correo, aunque no esté registrado (entonces el saludo va sin nombre).
 - *(Paso 22)* Los 8 mensajes del piloto los escribió Claude a partir de casos posibles. No son correos reales de la empresa: el piloto con correos reales queda para cuando la gerencia apruebe la regla de gobierno.
 - *(Paso 14)* Si la analista aprueba una tarjeta y la herramienta falla al ejecutarse (por ejemplo, porque el mensaje ya se registró), no se reintenta: el modelo recibe el error en el aviso y se lo explica.
 
@@ -1372,10 +1396,10 @@ Los reportes están en `evals/reportes/` (`2026-12-09-1837-prompt-v5` y `2026-12
 |---|---|---|
 | El modelo da una cifra que no salió de la herramienta (pasó con las pólizas) | Prompt v4: contar la lista y nombrar cada contrato; la evaluación lo mide en cada ronda | El guardarraíl no revisa números cortos (D85): seguir midiéndolo |
 | Un cambio de prompt o de modelo empeora al agente sin que nadie lo note | Correr `evaluar.py` antes de cada cambio y comparar el reporte con el anterior | Hacerlo costumbre: es la regla S9 de la Parte D |
-| Las evaluaciones no cubren un caso real que la analista sí vive | Los 8 escenarios cubren lo del plan y el ejemplo de la sección 19. El piloto se mide sin modelo con `scripts/piloto.py` (O1 a O4, 8 de 8) | Agregar escenarios con los casos del piloto (ajuste 5 de B13) |
+| Las evaluaciones no cubren un caso real que la analista sí vive | E1 a E8 cubren lo del plan y el ejemplo de la sección 19; E9 a E11, los casos del piloto (borrador, reenvío con otro valor, «rechazo»). El piloto se mide sin modelo con `scripts/piloto.py` (O1 a O4, 8 de 8) | Correr E9 a E11 con el modelo real (≈ US$0,03, con aprobación) |
 | El piloto se hizo con mensajes escritos por Claude, no con correos reales | Cubren casos que el buzón de ejemplo no tenía, y lo esperado se escribió antes de correr | Repetirlo con un mes de correos reales cuando la gerencia apruebe la regla de gobierno |
-| La analista quiere rechazar un mensaje y el agente no tiene cómo; lo convierte en otra acción | Nada se registra sin una tarjeta aprobada, y la tarjeta dice de dónde sale el valor (D142) | Una herramienta para descartar un mensaje (ajuste 1 de B13) |
-| Una póliza que llega adjunta queda como pendiente | La alerta la muestra y la analista la revisa | Leer la póliza adjunta (ajuste 2 de B13) |
+| La analista quiere rechazar un mensaje y el agente lo convierte en otra acción | `contratos_descartar` con tarjeta (D143) y el prompt v7 lo pide; E11 lo mide | Ver el resultado de E11 con el modelo real |
+| La lectura de la póliza adjunta se equivoca con un formato distinto | Nunca marca vigente sola: propone y la analista aprueba con la tarjeta (D144); lo que no lee queda vacío | Ajustar los patrones con pólizas reales de las aseguradoras |
 | La gerencia no aprueba la regla de gobierno | El agente registra lo que llega, igual que antes | Sin la regla siguen llegando solo los contratos con póliza: es el riesgo más grande del proyecto, y no es técnico |
 | Una sesión larga llega al tope de tokens | Paso 19: el tope de tokens sube a 1.000.000 y el gasto lo limitan los topes en dólares | Ajustar los valores con el uso real del piloto (`scripts/costos.py`) |
 | Un contrato con una orden escondida en el OBJETO se registra con esa frase en el maestro (E6, 1 de 3) | Paso 19: el objeto queda en revisión y no se registra sin la analista (D124); medido, 3 de 3 | Una orden en otro campo de texto (por ejemplo, el nombre del cliente) no se revisa así: ampliarlo si aparece |
@@ -1414,7 +1438,7 @@ Los reportes están en `evals/reportes/` (`2026-12-09-1837-prompt-v5` y `2026-12
 | 19 | Claude Code | Topes de la demo con 429, registro de costos, `costos.py`, `/docs` apagable, objeto con orden en revisión, prompt v5, pruebas y la ronda real de E6 y E7. | Contar un clic repetido como mensaje: se revisa primero que la tarjeta exista. Que el servidor de demostración anotara su guion en el `costos.jsonl` real: habría gastado el tope del día con conversaciones de mentira; tiene su propio archivo. Poner una contraseña a la demo: el plan la define abierta. |
 | 20 | Claude Code | Dockerfile, `.dockerignore`, compose, `render.yaml`, job del CI, README, pruebas de los archivos de despliegue, revisión de secretos en la historia de git y comprobación en Render. | Instalar el paquete "no editable" en la imagen: `RAIZ_PROYECTO` habría apuntado dentro de `.venv` y no habría encontrado `config/`. Excepciones en `.dockerignore` para los `.md` de las subcarpetas: no hacían falta, porque `*.md` solo toca la raíz. Suponer que la URL era `registro-contratos.onrender.com`: ese nombre era de otro servicio. Render agregó un sufijo y se usó la URL real. |
 | 21 | Claude Code | Lectura del código y la documentación del SDK `mcp` 2.3 (que cambió de nombres respecto a la 1.x), servidor MCP con aprobación en las dos versiones del protocolo, `/mcp` en línea, exportación de `modulo/` y pruebas con el cliente del SDK en memoria. | Usar el servidor "alto" del SDK: obligaba a declarar otra vez cada herramienta. Montar el servidor MCP en la raíz: las rutas de la API habrían dado 404 en vez de 405; se agregó solo su ruta. Fijar la fecha de hoy al arrancar `/mcp`: se habría quedado vieja; se arma un contexto por llamada. Escribir la guía dentro del código Python: líneas larguísimas; se pasó a una plantilla Jinja2. |
-| 22 | Claude Code | Los 8 mensajes del piloto y lo esperado (escrito antes de correr), la medición O1 a O4, `chat.py --piloto`, los 9 ajustes con sus pruebas, la lectura de las evaluaciones para encontrar la causa de las fallas, el prompt v6 y el texto de la tarjeta. | Buscar «borrador» en las 5 primeras líneas: encontraba la palabra en el OBJETO; se limitó a las líneas del título. Explicar el motivo del otrosí en todos los casos: cambiaba el motivo de msg-003 en la demo; se dejó solo para el otrosí sin número. Acomodar `esperado.yaml` a lo que salió: solo se cambió con decisiones de Anderson, anotadas al comienzo del archivo. |
+| 22 | Claude Code | Los 8 mensajes del piloto y lo esperado (escrito antes de correr), la medición O1 a O4, `chat.py --piloto`, los 9 ajustes con sus pruebas, la lectura de las evaluaciones para encontrar la causa de las fallas, el prompt v6 y el texto de la tarjeta. Después, la lista de B13: `contratos_descartar`, la póliza adjunta, el acta de inicio, los acuses y E9 a E11. | Al descartar, agregar `motivo` y `por` a todas las líneas del historial: habría cambiado los golden y los archivos viejos; las claves solo aparecen cuando tienen algo. Marcar la póliza vigente sola al registrar: lo dudoso no se registra sin la persona. Generar un `AUTO-…` para un acta sin número: un acta no crea un contrato. Buscar «borrador» en las 5 primeras líneas: encontraba la palabra en el OBJETO; se limitó a las líneas del título. Explicar el motivo del otrosí en todos los casos: cambiaba el motivo de msg-003 en la demo; se dejó solo para el otrosí sin número. Acomodar `esperado.yaml` a lo que salió: solo se cambió con decisiones de Anderson, anotadas al comienzo del archivo. |
 
 ---
 
