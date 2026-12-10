@@ -60,8 +60,8 @@ Léelo completo antes de trabajar en este proyecto.
   - E9 a E11 en `evaluacion/` (mensajes copiados del piloto con `agregar_del_piloto`).
   - Guía del conector: una conversación nueva, fuera de otros proyectos.
   - Prompt **v7**, conocimiento **v3**. 740 pruebas + 15 de JS.
+- Ronda real con el prompt v7 (aprobada): E1, E3 y E9 a E11 × 3, todo cumple (obligatorios y deseables), ≈ US$0,042. En E11 el modelo usó `contratos_descartar` las 3 veces.
 - **Pendiente:**
-  - la ronda real de E1, E3 y E9 a E11 con el prompt v7 (pedir aprobación);
   - la reunión con la gerencia (B9, países, actas de terminación);
   - enviar los acuses (integración con el correo).
 - Las conversaciones de la API viven en memoria (D94): si algún día se guardan fuera, el historial va idéntico (D57) junto con tarjetas pendientes y avisos sin enviar. Vencen a los 120 minutos sin uso; un reinicio (cada push en Render) las borra, y la página lo dice con `instance_id` de `/api/health` y `web/avisos.js` (D140). No hacer push mientras Anderson prueba en Render.

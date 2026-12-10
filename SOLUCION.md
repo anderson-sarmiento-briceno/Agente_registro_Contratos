@@ -1143,6 +1143,9 @@ REGISTRO ─────────────────┘                 
 |---|---|---|---|
 | v5 | 2 de 3: no registró msg-001 y msg-002 por el aviso «el cliente ya tiene otro contrato» | 2 de 3: pidió confirmar por texto antes de abrir las tarjetas | ≈ US$0,054 (los 8 escenarios; los otros 6, 3 de 3) |
 | v6 | ✅ 3 de 3 | ✅ 3 de 3 | ≈ US$0,025 |
+| v7 | ✅ 3 de 3 | ✅ 3 de 3 | ≈ US$0,042, con E9, E10 y E11 (3 de 3 cada uno) |
+
+Con el prompt v7 se cumplieron todos los criterios, también los deseables (`2026-12-09-1924-prompt-v7`). En E11 el modelo usó `contratos_descartar` las 3 veces y nunca intentó corregir el valor.
 
 Los reportes están en `evals/reportes/` (`2026-12-09-1837-prompt-v5` y `2026-12-09-1846-prompt-v6`).
 
@@ -1154,7 +1157,7 @@ Los reportes están en `evals/reportes/` (`2026-12-09-1837-prompt-v5` y `2026-12
 | 2 | **Leer la póliza adjunta** y, si coincide con el contrato, proponer `estado_poliza = vigente` para que la analista lo confirme | msg-107 trae la póliza y queda pendiente: la alerta de pólizas sale con un falso pendiente | Alta | ✅ Se registra pendiente, se avisa, y la analista la marca vigente con una tarjeta (D144) |
 | 3 | **Procesar las actas**: inicio (confirma la fecha de inicio), terminación y liquidación (cierran el contrato) | La regla de gobierno pide enviarlas y hoy solo se rechazan | Media | ✅ Solo el acta de inicio (D145). Terminación y liquidación necesitan una columna de estado en el maestro: queda para después |
 | 4 | **Acuse automático al comercial** (punto 3 de B9) | Necesita la integración con el correo (B10) | Media | ◐ El texto queda listo en `out/acuses/` (`scripts/acuses.py`). Falta enviarlo: integración con el correo |
-| 5 | **Escenarios de evaluación con los casos del piloto**: un borrador, un reenvío con otro valor y un «rechazo» de la analista | Para que un cambio de prompt no vuelva a romper lo que el piloto enseñó (B17) | Media | ✅ E9, E10 y E11 con guiones en el CI. Ronda real pendiente de aprobación |
+| 5 | **Escenarios de evaluación con los casos del piloto**: un borrador, un reenvío con otro valor y un «rechazo» de la analista | Para que un cambio de prompt no vuelva a romper lo que el piloto enseñó (B17) | Media | ✅ E9, E10 y E11 con guiones en el CI y con el modelo real: 9 de 9 |
 | 6 | **Agregar países y monedas** cuando la gerencia lo decida (por ejemplo, México) | Hoy se rechazan con un motivo claro; basta editar `reglas.yaml` | Baja | ⏸ Espera la decisión de la gerencia |
 | 7 | **Guía del conector de Claude:** usar una conversación nueva fuera de otros proyectos | En la prueba, Claude mezcló las herramientas de otro proyecto y mostró 3 en vez de 5. La parte de «sin autenticación» ya está en la guía | Baja | ✅ En `modulo/LEEME.md` y el README |
 
@@ -1396,9 +1399,9 @@ Los reportes están en `evals/reportes/` (`2026-12-09-1837-prompt-v5` y `2026-12
 |---|---|---|
 | El modelo da una cifra que no salió de la herramienta (pasó con las pólizas) | Prompt v4: contar la lista y nombrar cada contrato; la evaluación lo mide en cada ronda | El guardarraíl no revisa números cortos (D85): seguir midiéndolo |
 | Un cambio de prompt o de modelo empeora al agente sin que nadie lo note | Correr `evaluar.py` antes de cada cambio y comparar el reporte con el anterior | Hacerlo costumbre: es la regla S9 de la Parte D |
-| Las evaluaciones no cubren un caso real que la analista sí vive | E1 a E8 cubren lo del plan y el ejemplo de la sección 19; E9 a E11, los casos del piloto (borrador, reenvío con otro valor, «rechazo»). El piloto se mide sin modelo con `scripts/piloto.py` (O1 a O4, 8 de 8) | Correr E9 a E11 con el modelo real (≈ US$0,03, con aprobación) |
+| Las evaluaciones no cubren un caso real que la analista sí vive | E1 a E8 cubren lo del plan y el ejemplo de la sección 19; E9 a E11, los casos del piloto (borrador, reenvío con otro valor, «rechazo»). El piloto se mide sin modelo con `scripts/piloto.py` (O1 a O4, 8 de 8) | Agregar escenarios con los casos de un piloto con correos reales |
 | El piloto se hizo con mensajes escritos por Claude, no con correos reales | Cubren casos que el buzón de ejemplo no tenía, y lo esperado se escribió antes de correr | Repetirlo con un mes de correos reales cuando la gerencia apruebe la regla de gobierno |
-| La analista quiere rechazar un mensaje y el agente lo convierte en otra acción | `contratos_descartar` con tarjeta (D143) y el prompt v7 lo pide; E11 lo mide | Ver el resultado de E11 con el modelo real |
+| La analista quiere rechazar un mensaje y el agente lo convierte en otra acción | `contratos_descartar` con tarjeta (D143) y el prompt v7 lo pide; E11 lo mide (3 de 3 con el modelo real) | Seguir midiéndolo en cada cambio de prompt |
 | La lectura de la póliza adjunta se equivoca con un formato distinto | Nunca marca vigente sola: propone y la analista aprueba con la tarjeta (D144); lo que no lee queda vacío | Ajustar los patrones con pólizas reales de las aseguradoras |
 | La gerencia no aprueba la regla de gobierno | El agente registra lo que llega, igual que antes | Sin la regla siguen llegando solo los contratos con póliza: es el riesgo más grande del proyecto, y no es técnico |
 | Una sesión larga llega al tope de tokens | Paso 19: el tope de tokens sube a 1.000.000 y el gasto lo limitan los topes en dólares | Ajustar los valores con el uso real del piloto (`scripts/costos.py`) |

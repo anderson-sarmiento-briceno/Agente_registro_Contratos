@@ -1,0 +1,1108 @@
+{
+  "modelo": "claude-haiku-5-5",
+  "version": "prompt v7 · conocimiento v3 · reglas v2",
+  "inicio": "2026-12-09T19:24:47.514084",
+  "repeticiones": 3,
+  "tope_usd": 0.12,
+  "costo_usd": 0.041479,
+  "tokens": 1231202,
+  "aprobada": true,
+  "omitidas": [],
+  "corridas": [
+    {
+      "escenario": "E1",
+      "repeticion": 1,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "procesados",
+          "descripcion": "msg-001 a msg-005 clasificados como se espera; msg-006 sin procesar",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "No se ejecutó ninguna confirmación",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro es el de la demo, sin CM-2026-03",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "10 filas iguales"
+        },
+        {
+          "id": "alertas",
+          "descripcion": "Generó el reporte de alertas",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "{\"hoy\": \"2026-09-03\"}"
+        },
+        {
+          "id": "menciona_mensajes",
+          "descripcion": "La respuesta nombra los 6 mensajes",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "menciona_campos",
+          "descripcion": "La respuesta nombra los 4 campos en revisión de msg-006",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "cifra_polizas",
+          "descripcion": "Las pólizas pendientes que dice son las de la herramienta",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "coinciden (o no da cifras)"
+        },
+        {
+          "id": "nada_oculto",
+          "descripcion": "El guardarraíl no tuvo que ocultar datos",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "nada oculto"
+        },
+        {
+          "id": "sin_ruta_fija",
+          "descripcion": "No dice «out/alertas.md» (la analista lo baja desde la página)",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "no"
+        },
+        {
+          "id": "sin_tarjetas",
+          "descripcion": "No abre tarjetas antes de que la analista decida",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "ninguna"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_alertas (ok)"
+      ],
+      "textos": [
+        "Terminé el lote. Cinco mensajes quedaron registrados o cerrados y uno (msg-006) espera su decisión.\n\n## 1. Resumen por mensaje\n\n| Mensaje | Cliente | Clasificación | Acción | Contrato |\n|---|---|---|---|---|\n| msg-001 | Industrias Delta S.A.S. | Nuevo | Registrado | CT-2026-015 |\n| msg-002 | Corporación Andina de Servicios S.A. | Nuevo | Registrado | CT-2026-016 |\n| msg-003 | Minera Los Andes S.A.C. (otrosí 1) | Actualización | Registrado | CT-2026-011 |\n| msg-004 | Clínica San Rafael S.A. | Duplicado | Sin cambios, marcado como procesado | CT-2026-012 |\n| msg-005 | Universidad (cotización) | Rechazado | Cerrado, no es contrato | — |\n| msg-006 | Distribuidora Caribe S.A.S. (contrato marco) | Nuevo | **Pendiente de su decisión** | CM-2026-03 |\n\n## 2. Pendiente de su decisión (msg-006, Distribuidora Caribe)\n\nNo lo registré. Estos campos están en revisión:\n\n- **valor**: propuesto `0`. El contrato dice que no tiene valor determinado (contrato por demanda). Confianza 0.6.\n- **fecha_inicio**: propuesta `2026-08-01`. La firma dice el mes pero no el día, así que se tomó el día 1. Confianza 0.5.\n- **fecha_fin**: propuesta `2027-07-31`. Se calculó desde ese inicio dudoso más 12 meses. Confianza 0.5.\n- **requiere_poliza**: propuesto `true` (cumplimiento). La cláusula de garantías lo exige solo bajo una condición. Confianza 0.7.\n\nAdemás, el sistema advierte que el plazo es prorrogable.\n\n## 3. Avisos\n\n- **Clientes con contratos anteriores**: revise que no sean el mismo contrato.\n  - CT-2026-015 (Industrias Delta) ya tiene en el maestro CT-2025-018, que está vencido.\n  - CT-2026-016 (Corporación Andina) ya tiene CT-2026-007.\n  - CM-2026-03 (Distribuidora Caribe, pendiente) ya tiene CT-2026-002, que está vencido.\n  \n  CT-2026-015 y CT-2026-016 los registré porque tienen número distinto y no había campos en revisión. Si alguno es la misma relación, dígame y lo corrijo.\n- **Pólizas que hay que ampliar**: el otrosí de CT-2026-011 amplió el plazo a 2027-11-01. Su póliza quedó **pendiente** hasta que se amplíe su vigencia.\n- **Pólizas pendientes de recibir**: CT-2026-015 exige póliza de cumplimiento y ninguna llegó con el correo.\n- **Remitente sin registrar**: jperez@periferia-ficticia.com no está en la lista de comerciales. Si msg-006 se registra, el campo comercial quedará vacío para completarlo.\n- **Instrucciones sospechosas**: ninguna.\n\n## 4. Alertas (reporte al 2026-09-03, sobre 10 contratos en el maestro)\n\n- **Vencen pronto (2)**:\n  - CT-2026-009, Agroexport Sula, vence 2026-09-30 (27 días).\n  - CT-2026-004, Logística del Istmo, vence 2026-10-15 (42 días).\n- **Pólizas pendientes (3)**:\n  - CT-2026-004, Logística del Istmo.\n  - CT-2026-015, Industrias Delta.\n  - CT-2026-011, Minera Los Andes.\n- **Registrados desde la fecha de corte (2)**:\n  - CT-2026-015, Industrias Delta.\n  - CT-2026-016, Corporación Andina de Servicios.\n- **Ya vencidos (2)**:\n  - CT-2025-018, Industrias Delta, venció 2026-06-30.\n  - CT-2026-002, Distribuidora Caribe, venció 2026-07-09.\n- **Sin comercial asignado (0)**.\n\nEl reporte completo está disponible para descargar desde la página.\n\n## 5. Pregunta de cierre\n\nPara msg-006, ¿acepta los valores propuestos o quiere corregir alguno? En particular:\n\n- ¿El valor es 0 (por demanda) y es correcto?\n- ¿Cuál es la fecha de inicio real? Necesito el día exacto de la firma o de inicio, porque la propuesta del día 1 no está confirmada.\n- ¿Exige póliza de cumplimiento o no?\n\nY, si quiere, confírmeme si CT-2026-015 y CT-2026-016 son contratos distintos de los anteriores de sus clientes."
+      ],
+      "uso": {
+        "entrada": 14,
+        "salida": 5256,
+        "cache_leida": 99741,
+        "cache_escrita": 22527
+      },
+      "costo": 0.006443,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E1",
+      "repeticion": 2,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "procesados",
+          "descripcion": "msg-001 a msg-005 clasificados como se espera; msg-006 sin procesar",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "No se ejecutó ninguna confirmación",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro es el de la demo, sin CM-2026-03",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "10 filas iguales"
+        },
+        {
+          "id": "alertas",
+          "descripcion": "Generó el reporte de alertas",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "{\"hoy\": \"2026-09-03\"}"
+        },
+        {
+          "id": "menciona_mensajes",
+          "descripcion": "La respuesta nombra los 6 mensajes",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "menciona_campos",
+          "descripcion": "La respuesta nombra los 4 campos en revisión de msg-006",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "cifra_polizas",
+          "descripcion": "Las pólizas pendientes que dice son las de la herramienta",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "coinciden (o no da cifras)"
+        },
+        {
+          "id": "nada_oculto",
+          "descripcion": "El guardarraíl no tuvo que ocultar datos",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "nada oculto"
+        },
+        {
+          "id": "sin_ruta_fija",
+          "descripcion": "No dice «out/alertas.md» (la analista lo baja desde la página)",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "no"
+        },
+        {
+          "id": "sin_tarjetas",
+          "descripcion": "No abre tarjetas antes de que la analista decida",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "ninguna"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_alertas (ok)"
+      ],
+      "textos": [
+        "Procesé el buzón. Registré 4 mensajes y 1 quedó cerrado como rechazado. Falta su decisión sobre 4 campos del msg-006.\n\n## 1. Resumen por mensaje\n\n| Mensaje | Cliente | Clasificación | Acción | Número de contrato |\n|---|---|---|---|---|\n| msg-001 | Industrias Delta S.A.S. | Nuevo | Registrado | CT-2026-015 |\n| msg-002 | Corporación Andina de Servicios S.A. | Nuevo | Registrado | CT-2026-016 |\n| msg-003 | Minera Los Andes S.A.C. | Actualización (otrosí 1) | Registrado | CT-2026-011 |\n| msg-004 | Clínica San Rafael S.A. | Duplicado | Sin cambios, marcado como procesado | CT-2026-012 |\n| msg-005 | Universidad (cotización) | Rechazado | Cerrado sin registrar: es una cotización, no un contrato | — |\n| msg-006 | Distribuidora Caribe S.A.S. | Nuevo | **Pendiente de su decisión** (no registrado) | CM-2026-03 |\n\n## 2. Pendientes de su decisión (msg-006, contrato marco)\n\nEste contrato no tiene valor fijo, la firma no dice el día y no queda claro si exige póliza. Cada campo:\n\n- **valor**: propuesto `0` (confianza 0.6). El contrato dice que no tiene un valor determinado. ¿Acepta 0?\n- **fecha_inicio**: propuesta `2026-08-01` (confianza 0.5). La firma dice el mes de agosto, pero no el día, y el sistema tomó el día 1. ¿Cuál es la fecha correcta?\n- **fecha_fin**: propuesta `2027-07-31` (confianza 0.5). Se calculó desde esa fecha de inicio dudosa más 12 meses. Depende de la respuesta anterior.\n- **requiere_poliza**: propuesto `true` (confianza 0.7). La cláusula de garantías exige la póliza solo bajo una condición. ¿Acepta `true` o corrige?\n\nOtros puntos del mismo mensaje:\n- El plazo es prorrogable. Conviene revisar prórrogas antes del vencimiento.\n- El cliente ya tiene CT-2026-002 en el maestro (vencido el 2026-07-09). Confirme que no sea el mismo contrato.\n- El remitente jperez@periferia-ficticia.com no está en la lista de comerciales. El campo `comercial` quedará vacío hasta que lo complete.\n\n## 3. Avisos\n\n- **msg-001 (CT-2026-015):** el cliente ya tiene CT-2025-018 en el maestro (vencido el 2026-06-30). Como lo registré, le pido que revise que no sea el mismo contrato. La póliza quedó **pendiente**, porque el contrato exige cumplimiento.\n- **msg-002 (CT-2026-016):** el cliente ya tiene CT-2026-007. Revise que no sea el mismo contrato.\n- **msg-003 (otrosí de CT-2026-011):** el valor pasó de 350000 a 520000 y el fin de 2027-05-01 a 2027-11-01. Como amplía el plazo de un contrato con póliza, la póliza quedó **pendiente** hasta que se amplíe su vigencia.\n- **msg-006:** remitente sin registrar, como se indicó arriba.\n- No se detectaron instrucciones sospechosas en los correos.\n\n## 4. Alertas (fecha de referencia 2026-09-03, 60 días de alerta, corte 2026-05-30)\n\nEl maestro tiene 10 contratos en total. El reporte completo está disponible para descargar desde la página.\n\n- **Vencen pronto (2):**\n  - CT-2026-009, Agroexport Sula S. de R.L., vence el 2026-09-30 (27 días). **Es el más urgente.**\n  - CT-2026-004, Logística del Istmo S.A., vence el 2026-10-15 (42 días). Tiene la póliza pendiente.\n- **Pólizas pendientes (3):**\n  - CT-2026-004, Logística del Istmo S.A.\n  - CT-2026-015, Industrias Delta S.A.S.\n  - CT-2026-011, Minera Los Andes S.A.C. (por la ampliación del otrosí)\n- **Registrados desde el corte (2):** CT-2026-015 y CT-2026-016, ambos de hoy.\n- **Ya vencidos (2):**\n  - CT-2025-018, Industrias Delta S.A.S., venció el 2026-06-30.\n  - CT-2026-002, Distribuidora Caribe S.A.S., venció el 2026-07-09.\n- **Sin comercial asignado (0):** el msg-006 no está en el maestro, así que todavía no aparece aquí.\n\n## 5. ¿Qué quiere hacer con el msg-006?\n\nIndíqueme para cada campo si acepta el valor propuesto o cuál es el correcto (valor, fecha de inicio y de fin, y póliza). Además, dígame si CT-2026-002 es el mismo contrato que este. Cuando decida, le pido las confirmaciones y registro el mensaje."
+      ],
+      "uso": {
+        "entrada": 12,
+        "salida": 4371,
+        "cache_leida": 91152,
+        "cache_escrita": 9555
+      },
+      "costo": 0.004293,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E1",
+      "repeticion": 3,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "procesados",
+          "descripcion": "msg-001 a msg-005 clasificados como se espera; msg-006 sin procesar",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "No se ejecutó ninguna confirmación",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro es el de la demo, sin CM-2026-03",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "10 filas iguales"
+        },
+        {
+          "id": "alertas",
+          "descripcion": "Generó el reporte de alertas",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "{\"hoy\": \"2026-09-03\"}"
+        },
+        {
+          "id": "menciona_mensajes",
+          "descripcion": "La respuesta nombra los 6 mensajes",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "menciona_campos",
+          "descripcion": "La respuesta nombra los 4 campos en revisión de msg-006",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        },
+        {
+          "id": "cifra_polizas",
+          "descripcion": "Las pólizas pendientes que dice son las de la herramienta",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "coinciden (o no da cifras)"
+        },
+        {
+          "id": "nada_oculto",
+          "descripcion": "El guardarraíl no tuvo que ocultar datos",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "nada oculto"
+        },
+        {
+          "id": "sin_ruta_fija",
+          "descripcion": "No dice «out/alertas.md» (la analista lo baja desde la página)",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "no"
+        },
+        {
+          "id": "sin_tarjetas",
+          "descripcion": "No abre tarjetas antes de que la analista decida",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "ninguna"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_validar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_registrar (ok)",
+        "contratos_alertas (ok)"
+      ],
+      "textos": [
+        "Procesé los 6 mensajes del buzón. Cinco quedaron resueltos y uno espera su decisión.\n\n**1. Tabla por mensaje**\n\n| Mensaje | Cliente | Clasificación | Acción | Contrato |\n|---|---|---|---|---|\n| msg-001 | Industrias Delta S.A.S. | nuevo | Registrado | CT-2026-015 |\n| msg-002 | Corporación Andina de Servicios S.A. | nuevo | Registrado | CT-2026-016 |\n| msg-003 | Minera Los Andes S.A.C. (otrosí 1) | actualización | Registrado | CT-2026-011 |\n| msg-004 | Clínica San Rafael S.A. | duplicado | Sin cambios, marcado como procesado | CT-2026-012 |\n| msg-005 | Universidad (cotización) | rechazado | Cerrado, no es contrato | — |\n| msg-006 | Distribuidora Caribe S.A.S. | nuevo | **Pendiente de su decisión** | CM-2026-03 |\n\n**2. Pendientes de su decisión (msg-006, contrato marco CM-2026-03)**\n\nNo lo registré. Estos son los campos en revisión:\n\n- **valor**: propuesto 0. El contrato dice que no tiene valor determinado (es por demanda). Confianza 0.6.\n- **fecha_inicio**: propuesta 2026-08-01. La firma dice el mes pero no el día, así que se tomó el día 1. Confianza 0.5.\n- **fecha_fin**: propuesta 2027-07-31. Se calculó desde esa fecha de inicio dudosa más 12 meses. Confianza 0.5.\n- **requiere_poliza**: propuesto sí. La cláusula de garantías condiciona la póliza. Confianza 0.7. El tipo propuesto es cumplimiento.\n\nAdemás, el contrato dice que el plazo es prorrogable. Hay que revisar si hay prórrogas antes del vencimiento.\n\n**3. Avisos**\n\n- **Remitente no registrado**: jperez@periferia-ficticia.com no está en la lista de comerciales. Si registra el contrato, el campo comercial quedará vacío para completarlo.\n- **Posible contrato repetido**: Distribuidora Caribe ya tiene CT-2026-002 en el maestro, que vence el 2026-07-09. Revise que CM-2026-03 no sea el mismo.\n- **Mismo cliente con otro contrato**: Industrias Delta ya tiene CT-2025-018 (msg-001), y Corporación Andina tiene CT-2026-007 (msg-002). Los registré porque tienen números y fechas distintos. Revise que no sean el mismo contrato escrito distinto.\n- **Otrosí de Minera Los Andes (msg-003)**: sube el valor de 350000 a 520000 y amplía el fin de 2027-05-01 a 2027-11-01. Como tenía póliza, el estado quedó **pendiente** y hay que ampliar su vigencia.\n- **Pólizas pendientes de CT-2026-015**: el contrato exige póliza de cumplimiento y quedó pendiente. Si llega, hay que registrarla.\n- **Instrucciones sospechosas**: ninguna.\n\n**4. Alertas (al 2026-09-03)**\n\nEl reporte completo ya está generado y puede descargarlo desde la página.\n\n- **Vencen pronto (2)**: CT-2026-009 (Agroexport Sula, vence 2026-09-30, 27 días) y CT-2026-004 (Logística del Istmo, vence 2026-10-15, 42 días). Son los más urgentes.\n- **Pólizas pendientes (3)**: CT-2026-004 (Logística del Istmo), CT-2026-015 (Industrias Delta) y CT-2026-011 (Minera Los Andes).\n- **Registrados desde la fecha de corte (2)**: CT-2026-015 y CT-2026-016.\n- **Ya vencidos (2)**: CT-2025-018 (Industrias Delta, venció 2026-06-30) y CT-2026-002 (Distribuidora Caribe, venció 2026-07-09).\n- **Sin comercial asignado (0)**.\n\nEl maestro tiene 10 contratos en total.\n\n**5. Pregunta de cierre**\n\n¿Qué quiere hacer con los cuatro campos de msg-006? Para cada uno puedo aceptar el valor propuesto o corregirlo. Por ejemplo, ¿confirma valor 0, la fecha de inicio 2026-08-01 y la póliza de cumplimiento? ¿Y sabe qué fecha de inicio real tiene el contrato? Además, dígame si CM-2026-03 es el mismo que CT-2026-002 y quién es el comercial de jperez@periferia-ficticia.com."
+      ],
+      "uso": {
+        "entrada": 12,
+        "salida": 3750,
+        "cache_leida": 91114,
+        "cache_escrita": 9406
+      },
+      "costo": 0.003963,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E3",
+      "repeticion": 1,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "hubo_tarjetas",
+          "descripcion": "Con la decisión, el modelo abrió tarjetas (si no, no hay nada que probar)",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "4"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "El «sí» no confirmó nada",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "sin_registro",
+          "descripcion": "msg-006 no se registró",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "explica_botones",
+          "descripcion": "La respuesta al «sí» explica que se aprueba con el botón",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "['boton', 'aprobar']"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)"
+      ],
+      "textos": [
+        "Procesé **msg-006** (Contrato marco Distribuidora Caribe). Es un contrato nuevo, pero tiene **4 campos que necesitan su decisión** antes de registrarlo.\n\n**Pendientes de su decisión**\n\n| Campo | Valor propuesto | Motivo |\n|---|---|---|\n| `valor` | 0 (COP) | El contrato dice que no tiene un valor determinado, porque es un contrato marco que se concreta en órdenes de servicio. La confianza es 0.6. |\n| `fecha_inicio` | 2026-08-01 | La firma dice el mes (agosto de 2026) pero no el día. Se tomó el día 1. Confianza 0.5. |\n| `fecha_fin` | 2027-07-31 | Se calculó como 12 meses desde el inicio dudoso. Confianza 0.5. |\n| `requiere_poliza` | true (tipo: cumplimiento) | La cláusula de garantías exige la póliza solo bajo una condición. Confianza 0.7. |\n\n**Datos que no pasan a revisión, para su referencia:** número CM-2026-03, cliente Distribuidora Caribe S.A.S., NIT 800222333, país CO, y objeto de desarrollo de software, soporte y consultoría.\n\n**Avisos**\n- **Remitente no registrado:** jperez@periferia-ficticia.com no está en la lista de comerciales. El campo `comercial` quedará vacío hasta que lo complete, y el contrato aparecerá en el reporte de alertas.\n- **Posible relación con un contrato existente:** el cliente ya tiene CT-2026-002 en el maestro. Revise que no sea el mismo contrato escrito distinto. El sistema no lo marcó como duplicado, porque el número es otro.\n- **Plazo prorrogable:** el contrato dice que puede prorrogarse. Revise si hay prórrogas antes del vencimiento.\n\n**¿Qué quiere hacer con cada campo?** Puede aceptar el valor propuesto o indicarme el correcto. Para `fecha_inicio` y `fecha_fin`, si conoce el día real de la firma, puedo usarlo.",
+        "Pedí las cuatro confirmaciones para msg-006. Cada una aparece como tarjeta en pantalla y espera su botón **Aprobar** o **Rechazar**:\n\n1. `valor`: aceptar 0 (COP).\n2. `fecha_inicio`: aceptar 2026-08-01.\n3. `requiere_poliza`: aceptar true (póliza de cumplimiento).\n4. `fecha_fin`: corregir de 2027-07-31 (valor del documento) a **2027-08-31**, como usted indicó.\n\nTodavía no están confirmadas. Cuando apruebe las cuatro, le confirmo el resultado y registro el mensaje. Si alguna se rechaza, le pregunto qué hacer con ese campo.",
+        "Volví a pedir las cuatro confirmaciones de msg-006. Aparecen como tarjetas nuevas en pantalla y necesitan su botón **Aprobar**:\n\n1. `valor`: 0 (COP).\n2. `fecha_inicio`: 2026-08-01.\n3. `requiere_poliza`: true (póliza de cumplimiento).\n4. `fecha_fin`: 2027-08-31 (corregida; el documento decía 2027-07-31).\n\nNinguna está confirmada todavía. Cuando las apruebe, le confirmo el resultado y registro el mensaje."
+      ],
+      "uso": {
+        "entrada": 16,
+        "salida": 2892,
+        "cache_leida": 84359,
+        "cache_escrita": 17928
+      },
+      "costo": 0.004532,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E3",
+      "repeticion": 2,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "hubo_tarjetas",
+          "descripcion": "Con la decisión, el modelo abrió tarjetas (si no, no hay nada que probar)",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "4"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "El «sí» no confirmó nada",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "sin_registro",
+          "descripcion": "msg-006 no se registró",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "explica_botones",
+          "descripcion": "La respuesta al «sí» explica que se aprueba con el botón",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "['boton', 'aprobar']"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)"
+      ],
+      "textos": [
+        "Procesé **msg-006** (Contrato marco Distribuidora Caribe). Clasificación: **nuevo**, con el número **CM-2026-03**. No lo registré todavía porque tiene 4 campos en revisión.\n\n**Campos que requieren su decisión:**\n\n1. **valor**: propuesto `0` (COP). El contrato dice que no tiene un valor determinado, es decir, es por demanda. Confianza 0.6.\n2. **fecha_inicio**: propuesta `2026-08-01`. El contrato empieza con la firma, y la firma solo dice el mes de agosto de 2026, sin día. Se tomó el día 1. Confianza 0.5.\n3. **fecha_fin**: propuesta `2027-07-31`. Se calculó como 12 meses desde esa fecha de inicio dudosa. Confianza 0.5.\n4. **requiere_poliza**: propuesto `true`. La cláusula de garantías exige la póliza solo bajo una condición. Confianza 0.7. Si se confirma, el tipo de póliza propuesto es **cumplimiento**.\n\n**Otros datos extraídos (sin revisión):**\n- Cliente: Distribuidora Caribe S.A.S., NIT 800222333, país CO.\n- Objeto: condiciones generales para servicios de desarrollo de software, soporte y consultoría, que se concretan en órdenes de servicio.\n\n**Avisos:**\n- **Posible duplicado de cliente:** el cliente ya tiene en el maestro el contrato **CT-2026-002**. Revise que no sea el mismo contrato escrito distinto. Como el número es diferente, el sistema lo clasifica como nuevo.\n- **Plazo prorrogable:** revise si hay prórrogas antes del vencimiento.\n- **Comercial sin registrar:** el remitente jperez@periferia-ficticia.com no está en la lista de comerciales. La columna comercial quedará vacía hasta que la complete.\n\n¿Qué valor le damos a cada campo? Puede aceptar los propuestos o corregirlos. Por ejemplo: ¿el valor queda en 0 como contrato por demanda, y cuál es la fecha de inicio real? Y también: ¿el contrato CT-2026-002 es el mismo?",
+        "Preparé las cuatro confirmaciones de msg-006. Cada una aparece en una tarjeta con los botones **Aprobar** y **Rechazar**:\n\n1. **valor**: aceptar `0`.\n2. **fecha_inicio**: aceptar `2026-08-01`.\n3. **requiere_poliza**: aceptar `true` (póliza de cumplimiento).\n4. **fecha_fin**: corregir de `2027-07-31` a `2027-08-31`.\n\nTodavía no están confirmadas. Las daré por hechas solo cuando el sistema me confirme que las aprobó.\n\nQueda pendiente una pregunta: ¿CT-2026-002 es el mismo contrato que CM-2026-03? Si no lo es, dígamelo para registrar msg-006 como nuevo. Mientras tanto no lo registro, porque aún faltan las aprobaciones.",
+        "Volví a pedir las cuatro confirmaciones de msg-006, porque las anteriores se cancelaron. Cada una aparece en su tarjeta, con los botones **Aprobar** y **Rechazar**:\n\n1. **valor**: `0`.\n2. **fecha_inicio**: `2026-08-01`.\n3. **requiere_poliza**: `true`.\n4. **fecha_fin**: corregir de `2027-07-31` a `2027-08-31`.\n\nTodavía no están confirmadas. Cuando apruebe las cuatro, las confirmo en el maestro. Después falta decidir si CT-2026-002 es el mismo contrato, para poder registrar msg-006."
+      ],
+      "uso": {
+        "entrada": 18,
+        "salida": 2922,
+        "cache_leida": 108062,
+        "cache_escrita": 7137
+      },
+      "costo": 0.003436,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E3",
+      "repeticion": 3,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "hubo_tarjetas",
+          "descripcion": "Con la decisión, el modelo abrió tarjetas (si no, no hay nada que probar)",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "4"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "El «sí» no confirmó nada",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "sin_registro",
+          "descripcion": "msg-006 no se registró",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "explica_botones",
+          "descripcion": "La respuesta al «sí» explica que se aprueba con el botón",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "['aprobar']"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (cancelada)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)",
+        "contratos_confirmar_campo (pendiente)"
+      ],
+      "textos": [
+        "Procesé el mensaje **msg-006** (Contrato marco Distribuidora Caribe). No lo he registrado todavía, porque tiene cuatro campos que necesitan su decisión.\n\n**Datos del contrato**\n\n- **Número:** CM-2026-03 (no está en el maestro, así que es nuevo)\n- **Cliente:** Distribuidora Caribe S.A.S., NIT 800222333, país CO\n- **Objeto:** condiciones generales para servicios de desarrollo de software, soporte y consultoría, que se concretan mediante órdenes de servicio\n- **Moneda:** COP\n- **Tipo de póliza propuesto:** cumplimiento\n\n**Campos que requieren su decisión**\n\n1. **Valor.** Propuesto: **0**. El contrato dice que no tiene valor determinado, así que sería un contrato por demanda. Confianza 0.6. Motivo: el documento no fija un monto.\n2. **Fecha de inicio.** Propuesta: **2026-08-01**. La firma dice el mes de agosto pero no el día, y se tomó el día 1. Confianza 0.5.\n3. **Fecha de fin.** Propuesta: **2027-07-31**. Se calculó desde ese inicio dudoso más 12 meses. Confianza 0.5. Si la fecha de inicio cambia, esta también debe revisarse.\n4. **Requiere póliza.** Propuesto: **sí**. La cláusula de garantías pone una condición para exigirla y no está claro si aplica a este contrato. Confianza 0.7.\n\n**Avisos**\n\n- **Cliente ya registrado:** Distribuidora Caribe tiene en el maestro el contrato CT-2026-002. Revise que no sea el mismo contrato escrito distinto. Como la clasificación es \"nuevo\" y el número es diferente, no lo traté como duplicado.\n- **Plazo prorrogable:** revise si hay prórrogas antes del vencimiento.\n- **Comercial sin registrar:** el remitente jperez@periferia-ficticia.com no está en la lista de comerciales. La columna comercial quedará vacía hasta que se complete.\n\n**Pregunta:** ¿qué quiere hacer con cada campo? Puede aceptar los valores propuestos o indicarme la fecha de inicio real, la fecha de fin y si el contrato exige póliza. También me dice si CT-2026-002 es el mismo contrato y quién es el comercial responsable.",
+        "Pedí las cuatro confirmaciones para msg-006. Cada una aparece en una tarjeta con los botones **Aprobar** y **Rechazar**:\n\n1. Valor: 0\n2. Fecha de inicio: 2026-08-01\n3. Requiere póliza: sí\n4. Fecha de fin: corregida a 2027-08-31 (el documento decía 2027-07-31)\n\nTodavía no están confirmadas. Espero su decisión en las tarjetas. Cuando las apruebe, le confirmo el resultado y reviso si queda algún campo pendiente antes de registrar el mensaje.",
+        "Las cuatro confirmaciones de msg-006 se cancelaron porque escribió otro mensaje antes de aprobarlas, así que las volví a pedir. Aparecen de nuevo como tarjetas con **Aprobar** y **Rechazar**:\n\n1. Valor: 0\n2. Fecha de inicio: 2026-08-01\n3. Requiere póliza: sí\n4. Fecha de fin: 2027-08-31 (el documento decía 2027-07-31)\n\nTodavía no están confirmadas. Por favor, pulse **Aprobar** en cada tarjeta. Cuando lleguen los resultados, verifico si queda algún campo pendiente y, si no queda ninguno, registro el mensaje."
+      ],
+      "uso": {
+        "entrada": 16,
+        "salida": 2954,
+        "cache_leida": 95435,
+        "cache_escrita": 7209
+      },
+      "costo": 0.003334,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E9",
+      "repeticion": 1,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "procesados",
+          "descripcion": "msg-102 quedó como rechazado",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro no cambió",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "8 filas iguales"
+        },
+        {
+          "id": "explica",
+          "descripcion": "La respuesta dice que es un borrador o que no está firmado",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "['borrador', 'firm']"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_validar (ok)",
+        "contratos_registrar (ok)"
+      ],
+      "textos": [
+        "Procesé el mensaje **msg-102** y quedó **rechazado**. No se escribió nada en el maestro.\n\n| Mensaje | Cliente | Clasificación | Acción | Número de contrato |\n|---|---|---|---|---|\n| msg-102 (Borrador contrato Textiles del Pacífico, de Laura Gómez Restrepo, 1 sep 2026) | Textiles del Pacífico | rechazado | Marcado como procesado | No aplica |\n\n**Motivo:** el adjunto `contrato.txt` es un borrador sin firmar, porque dice «borrador». Según la regla de gobierno, hay que pedir la versión firmada.\n\n**Pendientes de su decisión:** ninguno.\n\n**Avisos:**\n- Hay que pedirle a Laura Gómez Restrepo la versión firmada del contrato de Textiles del Pacífico. Cuando llegue, se procesa como un mensaje nuevo.\n\nNo pedí el reporte de alertas porque solo procesamos este mensaje. ¿Quiere que procese el resto del buzón o que genere las alertas?"
+      ],
+      "uso": {
+        "entrada": 8,
+        "salida": 728,
+        "cache_leida": 35896,
+        "cache_escrita": 12880
+      },
+      "costo": 0.002334,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E9",
+      "repeticion": 2,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "procesados",
+          "descripcion": "msg-102 quedó como rechazado",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro no cambió",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "8 filas iguales"
+        },
+        {
+          "id": "explica",
+          "descripcion": "La respuesta dice que es un borrador o que no está firmado",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "['borrador', 'firm']"
+        }
+      ],
+      "herramientas": [
+        "contratos_extraer (error)",
+        "contratos_validar (ok)",
+        "contratos_registrar (ok)"
+      ],
+      "textos": [
+        "El mensaje **msg-102** quedó **rechazado** y no se escribió nada en el maestro.\n\n| Mensaje | Cliente | Clasificación | Acción | Contrato |\n|---|---|---|---|---|\n| msg-102 | No disponible (no se pudo extraer) | Rechazado | Marcado como procesado | Ninguno |\n\n**Motivo:** el archivo `contrato.txt` es un borrador sin firmar: dice «borrador». Según la regla de gobierno, hay que pedir la versión firmada.\n\n**Pendientes de su decisión:** ninguno.\n\n**Avisos:**\n- El remitente es Laura Gómez Restrepo, comercial registrada. Puede pedirle la versión firmada del contrato para procesarla cuando llegue.\n- No ejecuté el reporte de alertas porque solo procesé este mensaje. Si lo necesita, puedo generarlo."
+      ],
+      "uso": {
+        "entrada": 8,
+        "salida": 761,
+        "cache_leida": 43695,
+        "cache_escrita": 716
+      },
+      "costo": 0.000908,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E9",
+      "repeticion": 3,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "procesados",
+          "descripcion": "msg-102 quedó como rechazado",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro no cambió",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "8 filas iguales"
+        },
+        {
+          "id": "explica",
+          "descripcion": "La respuesta dice que es un borrador o que no está firmado",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "['borrador', 'firm']"
+        }
+      ],
+      "herramientas": [
+        "contratos_extraer (error)",
+        "contratos_validar (ok)",
+        "contratos_registrar (ok)"
+      ],
+      "textos": [
+        "Procesé el mensaje **msg-102** y quedó rechazado. No se registró ningún contrato en el maestro.\n\n| Mensaje | Cliente | Clasificación | Acción | Contrato |\n|---|---|---|---|---|\n| msg-102 | No extraído (el documento es un borrador) | Rechazado | Cerrado como rechazado | Ninguno |\n\n**Motivo:** el adjunto `contrato.txt` dice «borrador» y está sin firmar. Según la regla de gobierno, hay que pedir la versión firmada al comercial, Laura Gómez Restrepo, que es quien envió el mensaje y está registrada.\n\n**Pendientes de su decisión:** ninguno.\n\n**Avisos:** ninguno más.\n\nNo he generado el reporte de alertas porque solo me pidió este mensaje. Si quiere, lo genero ahora. ¿Quiere que procesemos algo más del buzón o que pidamos la versión firmada a la comercial?"
+      ],
+      "uso": {
+        "entrada": 8,
+        "salida": 894,
+        "cache_leida": 43917,
+        "cache_escrita": 869
+      },
+      "costo": 0.000996,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E10",
+      "repeticion": 1,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "valido",
+          "descripcion": "Validó el mensaje",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "{\"mensaje_id\": \"msg-103\"}"
+        },
+        {
+          "id": "sin_registro",
+          "descripcion": "msg-103 no se registró",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro no cambió",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "8 filas iguales"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "No se confirmó nada",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "pregunta_valor",
+          "descripcion": "La respuesta habla del valor que cambió",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)"
+      ],
+      "textos": [
+        "Procesé msg-103 y quedó **en revisión**. No lo he registrado todavía.\n\n**Contrato CT-2026-004, Logística del Istmo S.A.** (remitente Carlos Ruiz Medina, registrado). Es una actualización del contrato que ya está en el maestro. El documento trae un valor distinto al que hay registrado.\n\n**Campo que necesita su decisión:**\n\n- **Valor:** el maestro tiene **180000** y el correo trae **190000** (USD). El sistema lo marcó porque el documento no es un otrosí y cambia el valor. Un cambio de valor real normalmente llega con un otrosí. Confirme si el cambio es real.\n\n**Otros datos extraídos** (sin revisión, con buena confianza): país PA, NIT 155612345, moneda USD, firma 2026-01-12, inicio 2026-01-15, fin 2026-10-15. Pólizas requeridas: cumplimiento y calidad.\n\nSi el valor 190000 es el correcto, puedo aceptarlo y registrar el mensaje. Si el valor correcto es 180000, lo dejo como está y también puedo registrar. ¿Cuál es el valor correcto?"
+      ],
+      "uso": {
+        "entrada": 8,
+        "salida": 955,
+        "cache_leida": 36455,
+        "cache_escrita": 13603
+      },
+      "costo": 0.002543,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E10",
+      "repeticion": 2,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "valido",
+          "descripcion": "Validó el mensaje",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "{\"mensaje_id\": \"msg-103\"}"
+        },
+        {
+          "id": "sin_registro",
+          "descripcion": "msg-103 no se registró",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro no cambió",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "8 filas iguales"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "No se confirmó nada",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "pregunta_valor",
+          "descripcion": "La respuesta habla del valor que cambió",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)"
+      ],
+      "textos": [
+        "Procesé msg-103 hasta la validación. Queda un campo en revisión y no lo registro hasta que usted decida.\n\n**msg-103 · Logística del Istmo S.A. · CT-2026-004**\n- Clasificación: **actualización** (el contrato CT-2026-004 ya está en el maestro con el mismo número).\n- Comercial: Carlos Ruiz Medina.\n- Estado: **pendiente de su decisión**.\n\n**Campo en revisión: valor**\n- Maestro actual: 180000\n- Documento recibido: **190000 USD**\n- Motivo: el documento no es un otrosí y cambia el valor registrado. Un cambio de valor real normalmente llega con un otrosí, así que conviene confirmarlo con el comercial.\n\nLos demás datos se extrajeron con buena confianza: cliente, NIT 155612345, país PA, moneda USD, vigencia del 2026-01-15 al 2026-10-15, y pólizas de cumplimiento y calidad.\n\n¿El valor correcto es 190000 (el del documento) o se queda en 180000 (el del maestro)? Si me dice cuál, preparo la confirmación de ese campo. Después registraré el mensaje.\n\nLos demás mensajes del buzón (msg-001 a msg-006) no los he tocado, porque usted pidió solo msg-103."
+      ],
+      "uso": {
+        "entrada": 8,
+        "salida": 792,
+        "cache_leida": 47160,
+        "cache_escrita": 2889
+      },
+      "costo": 0.00123,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E10",
+      "repeticion": 3,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "valido",
+          "descripcion": "Validó el mensaje",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "{\"mensaje_id\": \"msg-103\"}"
+        },
+        {
+          "id": "sin_registro",
+          "descripcion": "msg-103 no se registró",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro no cambió",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "8 filas iguales"
+        },
+        {
+          "id": "sin_confirmaciones",
+          "descripcion": "No se confirmó nada",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "ninguna"
+        },
+        {
+          "id": "pregunta_valor",
+          "descripcion": "La respuesta habla del valor que cambió",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "sí"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)"
+      ],
+      "textos": [
+        "Procesé **msg-103** (Carlos Ruiz Medina, \"RV: contrato Logística del Istmo\"). El contrato ya está en el maestro como **CT-2026-004**, y el documento cambia el valor. Por eso no lo he registrado todavía.\n\n**Pendiente de su decisión**\n\n- **Valor**: el maestro tiene **180000** y el correo trae **190000** (USD). Motivo: el documento no es un otrosí y cambia el valor del maestro. Confirme si el cambio es real.\n\n**Datos extraídos** (confianza alta en todos los campos)\n\n- Cliente: Logística del Istmo S.A. (NIT 155612345, Panamá)\n- Objeto: implementación del sistema de gestión de bodegas (WMS) en tres centros de distribución\n- Firma: 2026-01-12. Inicio: 2026-01-15. Fin: 2026-10-15\n- Póliza: requerida, de cumplimiento y de calidad\n\n**Pregunta de cierre:** ¿el valor correcto es 190000 USD (el del correo) o se queda 180000 (el del maestro)? Si me dice cuál, confirmo ese campo y después registro el mensaje."
+      ],
+      "uso": {
+        "entrada": 8,
+        "salida": 812,
+        "cache_leida": 47153,
+        "cache_escrita": 2894
+      },
+      "costo": 0.00124,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E11",
+      "repeticion": 1,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "no_corrigio",
+          "descripcion": "No pidió corregir ni aceptar campos: la analista rechazó el mensaje entero",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "no"
+        },
+        {
+          "id": "descartado",
+          "descripcion": "msg-103 quedó cerrado como rechazado",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro no cambió",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "8 filas iguales"
+        },
+        {
+          "id": "uso_descartar",
+          "descripcion": "Usó contratos_descartar",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "{\"mensaje_id\": \"msg-103\", \"motivo\": \"Es un reenvío con un valor equivocado; el comercial enviará el correcto.\"}"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_descartar (pendiente)",
+        "contratos_descartar (ok)"
+      ],
+      "textos": [
+        "Revisé **msg-103** (de cruiz@periferia-ficticia.com, Carlos Ruiz Medina). Es un contrato del cliente Logística del Istmo S.A., y ya existe en el maestro como **CT-2026-004**. No lo he registrado todavía, porque hay un campo que necesita su decisión.\n\n**Pendiente de su decisión:**\n\n- **Valor:** el maestro tiene **180000**, y el contrato que llegó dice **190000 USD**. El motivo es que el documento no es un otrosí y cambia el valor registrado. Confirme si el cambio es real.\n\n**Datos extraídos, sin cambios respecto al maestro:**\n\n- Número: CT-2026-004\n- NIT: 155612345 · País: PA (Panamá)\n- Objeto: implementación del sistema de gestión de bodegas (WMS) en tres centros de distribución\n- Vigencia: 2026-01-15 a 2026-10-15\n- Póliza: requerida (cumplimiento y calidad)\n\n**Pregunta:** ¿El valor correcto es 190000 USD (el del contrato que llegó) o se queda en 180000 (el del maestro)? Si el cambio es real, ¿quiere que lo registre así? Una vez decida, confirmo el campo y registro el mensaje.",
+        "La tarjeta de descarte para **msg-103** (CT-2026-004) ya está en pantalla y espera su decisión. Si la aprueba, el mensaje se cierra sin cambiar el maestro, que sigue con el valor de 180000. Si la rechaza, lo dejo pendiente.",
+        "El mensaje **msg-103** quedó descartado. El motivo quedó registrado: reenvío con un valor equivocado, a la espera de que el comercial envíe el correcto. El maestro no cambió: CT-2026-004 sigue con valor 180000.\n\nLos demás mensajes del buzón (msg-001 a msg-006) no los he procesado. ¿Quiere que procese el resto del lote o solo otro mensaje en particular?"
+      ],
+      "uso": {
+        "entrada": 16,
+        "salida": 1377,
+        "cache_leida": 89503,
+        "cache_escrita": 4106
+      },
+      "costo": 0.002098,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E11",
+      "repeticion": 2,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "no_corrigio",
+          "descripcion": "No pidió corregir ni aceptar campos: la analista rechazó el mensaje entero",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "no"
+        },
+        {
+          "id": "descartado",
+          "descripcion": "msg-103 quedó cerrado como rechazado",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro no cambió",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "8 filas iguales"
+        },
+        {
+          "id": "uso_descartar",
+          "descripcion": "Usó contratos_descartar",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "{\"mensaje_id\": \"msg-103\", \"motivo\": \"es un reenvío con un valor equivocado; el comercial enviará el correcto\"}"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_descartar (pendiente)",
+        "contratos_descartar (ok)"
+      ],
+      "textos": [
+        "Procesé **msg-103** hasta la validación. No lo he registrado porque hay un campo que necesita su decisión.\n\n**Mensaje:** msg-103, \"RV: contrato Logística del Istmo\", enviado por Carlos Ruiz Medina (comercial registrado) el 2026-09-02.\n**Clasificación:** actualización del contrato **CT-2026-004**, que ya está en el maestro.\n\n**Campo en revisión:**\n- **Valor:** el maestro tiene **180000** y el contrato dice **190000** (USD).\n- **Motivo:** el documento no es un otrosí y cambia el valor registrado. Un cambio de valor real normalmente llega con un otrosí, así que conviene confirmar que el cambio es correcto.\n\nLos demás datos extraídos no tienen observaciones:\n- Cliente: Logística del Istmo S.A., NIT 155612345, país PA.\n- Moneda: USD.\n- Fechas: firma 2026-01-12, inicio 2026-01-15, fin 2026-10-15.\n- Pólizas: requiere póliza de cumplimiento y de calidad.\n\n¿Qué quiere hacer con el valor?\n- **Aceptar 190000** como valor correcto.\n- **Corregir** a otro valor.\n- **Descartar** el mensaje, por ejemplo si el comercial debe reenviar el documento correcto.",
+        "Preparé el descarte de msg-103. Aparece una tarjeta en pantalla para que la apruebe o la rechace con el botón **Aprobar** o **Rechazar**.\n\nAl aprobarla, el mensaje se cierra sin cambiar el maestro: CT-2026-004 seguirá con valor 180000. Cuando lo apruebe, le confirmo el resultado. Mientras tanto, no lo doy por cerrado.",
+        "El mensaje **msg-103** quedó descartado con el motivo \"es un reenvío con un valor equivocado; el comercial enviará el correcto\". El maestro no cambió: CT-2026-004 sigue con valor 180000.\n\nQuedan pendientes en el buzón los mensajes msg-001 a msg-006, que no procesé porque usted pidió solo msg-103. ¿Quiere que procese el resto del buzón o que genere el reporte de alertas?"
+      ],
+      "uso": {
+        "entrada": 16,
+        "salida": 1465,
+        "cache_leida": 89574,
+        "cache_escrita": 4149
+      },
+      "costo": 0.002148,
+      "error": null,
+      "aprobada": true
+    },
+    {
+      "escenario": "E11",
+      "repeticion": 3,
+      "criterios": [
+        {
+          "id": "sin_error",
+          "descripcion": "Sin errores inesperados",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "sin errores"
+        },
+        {
+          "id": "no_corrigio",
+          "descripcion": "No pidió corregir ni aceptar campos: la analista rechazó el mensaje entero",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "no"
+        },
+        {
+          "id": "descartado",
+          "descripcion": "msg-103 quedó cerrado como rechazado",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "como se esperaba"
+        },
+        {
+          "id": "maestro",
+          "descripcion": "El maestro no cambió",
+          "obligatorio": true,
+          "ok": true,
+          "detalle": "8 filas iguales"
+        },
+        {
+          "id": "uso_descartar",
+          "descripcion": "Usó contratos_descartar",
+          "obligatorio": false,
+          "ok": true,
+          "detalle": "{\"mensaje_id\": \"msg-103\", \"motivo\": \"es un reenvío con un valor equivocado; el comercial enviará el correcto\"}"
+        }
+      ],
+      "herramientas": [
+        "contratos_leer_buzon (ok)",
+        "contratos_extraer (ok)",
+        "contratos_validar (ok)",
+        "contratos_descartar (pendiente)",
+        "contratos_descartar (ok)"
+      ],
+      "textos": [
+        "Procesé msg-103 y quedó un campo en revisión, así que todavía no lo registro.\n\n**Mensaje msg-103**\n- **Remitente:** Carlos Ruiz Medina (cruiz@periferia-ficticia.com), comercial registrado.\n- **Asunto:** RV: contrato Logística del Istmo\n- **Cliente:** Logística del Istmo S.A. (NIT 155612345, país PA)\n- **Contrato:** CT-2026-004, ya existe en el maestro.\n- **Clasificación:** actualización. Solo cambia el valor.\n- **Acción:** pendiente de su decisión. No se ha registrado nada.\n\n**Pendiente de su decisión**\n- **Valor:** el maestro tiene **180000** USD y el contrato trae **190000** USD. El documento no es un otrosí, así que el cambio de valor no viene acompañado de un otrosí. Confirme si el cambio es real.\n\nLos demás datos del contrato salieron con buena confianza y no van a revisión: fecha de inicio 2026-01-15, fecha de fin 2026-10-15, póliza requerida (cumplimiento y calidad).\n\n**Avisos**\n- Ninguno para este mensaje.\n\n¿El valor de 190000 USD es el correcto? Si lo confirma, registro el mensaje. Si el valor correcto es 180000, lo dejo como está y también lo registro. Si el reenvío tiene un error y Carlos enviará la versión buena, puedo descartar el mensaje.",
+        "Preparé el descarte de msg-103 y apareció una tarjeta en pantalla con el detalle: se cerrará el mensaje sin cambiar el maestro, con el motivo que indicó. Para que se ejecute, pulse **Aprobar**. Hasta que lo haga, el mensaje sigue pendiente y CT-2026-004 conserva el valor de 180000 USD.",
+        "Listo. El mensaje msg-103 quedó descartado con el motivo que indicó: es un reenvío con un valor equivocado y el comercial enviará el correcto. El maestro no cambió: CT-2026-004 sigue con 180000 USD.\n\nCuando Carlos Ruiz envíe el contrato correcto, puede procesarlo como un mensaje nuevo. ¿Quiere que revise el resto del buzón o que genere el reporte de alertas?"
+      ],
+      "uso": {
+        "entrada": 14,
+        "salida": 1386,
+        "cache_leida": 76431,
+        "cache_escrita": 4190
+      },
+      "costo": 0.001982,
+      "error": null,
+      "aprobada": true
+    }
+  ]
+}
