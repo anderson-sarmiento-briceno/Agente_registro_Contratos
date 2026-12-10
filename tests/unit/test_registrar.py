@@ -407,7 +407,8 @@ def test_confirmar_campo_requiere_aprobacion_y_registrar_no() -> None:
 
 
 def test_los_campos_confirmables_son_los_revisables() -> None:
-    assert get_args(CampoConfirmable) == CAMPOS_REVISABLES
+    """Los de la extracción, y estado_poliza, que se confirma sobre el maestro (D144)."""
+    assert get_args(CampoConfirmable) == (*CAMPOS_REVISABLES, "estado_poliza")
 
 
 def _huella(ruta: Path) -> str:

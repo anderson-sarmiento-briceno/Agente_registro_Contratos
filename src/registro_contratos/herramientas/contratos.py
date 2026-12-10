@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -90,6 +90,11 @@ from registro_contratos.dominio.modelos import (
     FilaMaestro,
     Moneda,
     Pais,
+)
+from registro_contratos.dominio.polizas_adjuntas import (
+    Cobertura,
+    evaluar_cobertura,
+    polizas_del_mensaje,
 )
 from registro_contratos.dominio.procesados import (
     ARCHIVO_PROCESADOS,
@@ -396,11 +401,23 @@ CampoConfirmable = Literal[
     "fecha_fin",
     "requiere_poliza",
     "tipo_poliza",
+    # D144: este no es de la extracción. Se confirma DESPUÉS de registrar, cuando el correo
+    # trae la póliza adjunta y cubre el contrato: pasa de «pendiente» a «vigente».
+    "estado_poliza",
 ]
+CAMPO_POLIZA_ADJUNTA = "estado_poliza"
 
 
 class ConfirmarCampoArgs(ArgumentosMensaje):
-    campo: Annotated[CampoConfirmable, Field(description="El campo que se confirma")]
+    campo: Annotated[
+        CampoConfirmable,
+        Field(
+            description=(
+                "El campo que se confirma. estado_poliza solo después de registrar, cuando "
+                "contratos_registrar avisó que la póliza adjunta cubre el contrato"
+            )
+        ),
+    ]
     decision: Annotated[
         DecisionConfirmacion,
         Field(description="aceptar el valor propuesto, o corregir con el valor correcto"),
@@ -473,6 +490,13 @@ def _tarjeta_confirmacion(args: ConfirmarCampoArgs, ctx: Contexto) -> str:
 
     El valor que se reemplaza se nombra por su origen (piloto, Paso 22): con «antes «X»» la
     analista entendía que X estaba en el maestro, cuando X es lo que leyó la extracción."""
+    if args.campo == CAMPO_POLIZA_ADJUNTA:
+        fila, cobertura = _poliza_por_confirmar(args, ctx)
+        return (
+            f"Se escribirá «vigente» en estado_poliza de {fila.id_contrato} "
+            f"({args.mensaje_id}); el maestro dice «{fila.estado_poliza}». "
+            f"Según el correo, {cobertura.explicacion}."
+        )
     confirmado = _aplicar_confirmacion(args, ctx)
     decision = confirmado.confirmaciones[-1]
     contrato = confirmado.id_contrato.valor or "el contrato"
@@ -513,6 +537,8 @@ def _origen_del_valor(confirmado: ContratoExtraido) -> str:
 def confirmar_campo(
     args: ConfirmarCampoArgs, ctx: Contexto
 ) -> Resultado[ResultadoConfirmacion]:
+    if args.campo == CAMPO_POLIZA_ADJUNTA:
+        return exito(_confirmar_poliza_adjunta(args, ctx))
     # 1 y 2. Se revisa y se aplica sobre la extracción guardada, y se vuelve a guardar.
     confirmado = _aplicar_confirmacion(args, ctx)
     guardar_extraccion(ctx.ruta_out(CARPETA_EXTRACCIONES), confirmado)
@@ -530,6 +556,91 @@ def confirmar_campo(
             confirmado_por=decision.confirmado_por,
             requiere_revision=[r.campo for r in validacion.requiere_revision],
         )
+    )
+
+
+def _poliza_por_confirmar(args: ConfirmarCampoArgs, ctx: Contexto) -> tuple[FilaMaestro, Cobertura]:
+    """D144: lo que revisan la tarjeta y la herramienta para marcar la póliza vigente. Es
+    distinto de los demás campos: se hace sobre la fila YA registrada, y solo si la póliza
+    adjunta al mismo correo cubre lo que exige el contrato. El modelo no da el valor: el
+    único cambio posible es «vigente», y lo respalda la póliza."""
+    if args.decision != "aceptar":
+        raise ErrorHerramienta(
+            "estado_poliza solo se confirma aceptando lo que dice la póliza adjunta "
+            "(decision aceptar); otro estado se cambia directamente en el maestro"
+        )
+    procesado = dict(_procesados(ctx)).get(args.mensaje_id)
+    if procesado is None or procesado.id_contrato is None:
+        raise ErrorHerramienta(
+            "el estado de la póliza se confirma sobre el contrato ya registrado: "
+            f"registre primero {args.mensaje_id}"
+        )
+    fila = next((f for f in maestro_vigente(ctx) if f.id_contrato == procesado.id_contrato), None)
+    if fila is None:
+        raise ErrorHerramienta(f"el {procesado.id_contrato} ya no está en el maestro")
+    polizas = polizas_del_mensaje(ctx.raiz, _leer_correo(ctx, args.mensaje_id), ctx.reglas())
+    cobertura = evaluar_cobertura(polizas, fila)
+    if cobertura is None:
+        raise ErrorHerramienta(
+            f"{args.mensaje_id} no trae una póliza adjunta que cambie el estado de la póliza "
+            f"del {fila.id_contrato} (el maestro dice «{fila.estado_poliza}»)"
+        )
+    if not cobertura.cubre:
+        raise ErrorHerramienta(f"{cobertura.explicacion}; la póliza sigue pendiente")
+    return fila, cobertura
+
+
+def _confirmar_poliza_adjunta(args: ConfirmarCampoArgs, ctx: Contexto) -> ResultadoConfirmacion:
+    """Marca la póliza vigente en el maestro, archiva la póliza junto al contrato y deja la
+    línea del historial: lo mismo que un registro, pero de un solo campo."""
+    fila, cobertura = _poliza_por_confirmar(args, ctx)
+    carpeta = ctx.ruta_out(CARPETA_SHAREPOINT)
+    nueva = fila.model_copy(update={"estado_poliza": "vigente"})
+
+    # 1. Las pólizas, al lado del contrato y sin reemplazar nada (D6):
+    #    CT-2026-021_poliza_msg-107.txt
+    rutas = []
+    for adjunto in cobertura.adjuntos:
+        nombre = Path(adjunto)
+        ruta = (
+            PurePosixPath(fila.ruta_sharepoint).parent
+            / f"{fila.id_contrato}_{nombre.stem}_{args.mensaje_id}{nombre.suffix or '.txt'}"
+        ).as_posix()
+        origen = ctx.ruta_datos(CARPETA_BUZON, args.mensaje_id, adjunto)
+        try:
+            archivar(carpeta, ruta, origen.read_bytes())
+        except (OSError, RegistroInvalido) as error:
+            raise ErrorHerramienta(f"no se pudo archivar {adjunto}: {error}") from error
+        rutas.append(ruta)
+
+    # 2. El maestro y el historial.
+    maestro = maestro_vigente(ctx)
+    escribir_maestro(
+        carpeta / ARCHIVO_MAESTRO,
+        [nueva if f.id_contrato == fila.id_contrato else f for f in maestro],
+    )
+    agregar_al_historial(
+        carpeta / ARCHIVO_HISTORIAL,
+        EntradaHistorial(
+            ts=ctx.reloj(),
+            fecha=ctx.hoy,
+            mensaje_id=args.mensaje_id,
+            id_contrato=fila.id_contrato,
+            accion="actualizar",
+            cambios=cambios_entre(fila, nueva),
+            documento=rutas[0] if rutas else None,
+            confirmados=[CAMPO_POLIZA_ADJUNTA],
+            por=ctx.usuario,
+        ),
+    )
+    return ResultadoConfirmacion(
+        mensaje_id=args.mensaje_id,
+        campo=CAMPO_POLIZA_ADJUNTA,
+        decision="aceptar",
+        valor_anterior=fila.estado_poliza,
+        valor_confirmado="vigente",
+        confirmado_por=ctx.usuario,
+        requiere_revision=[],
     )
 
 
@@ -641,7 +752,11 @@ def registrar(args: RegistrarArgs, ctx: Contexto) -> Resultado[ResultadoRegistro
             documento=escrito.documento,
             cambios=escrito.cambios,
             estado_poliza=escrito.estado_poliza,
-            avisos=[*validacion.avisos, *escrito.avisos],
+            avisos=[
+                *validacion.avisos,
+                *escrito.avisos,
+                *_aviso_de_poliza_adjunta(ctx, args.mensaje_id, escrito.fila),
+            ],
         )
     )
 
@@ -657,6 +772,26 @@ class _Escrito:
     cambios_historial: list[Diferencia] = dataclass_field(default_factory=list)
     estado_poliza: EstadoPoliza | None = None
     avisos: list[str] = dataclass_field(default_factory=list)
+    fila: FilaMaestro | None = None  # la fila como quedó (para revisar la póliza adjunta)
+
+
+def _aviso_de_poliza_adjunta(ctx: Contexto, mensaje_id: str, fila: FilaMaestro | None) -> list[str]:
+    """D144: si el correo trae la póliza y cubre el contrato, se avisa cómo marcarla
+    vigente (con la aprobación de la analista). Si no la cubre, se dice por qué. No cambia
+    nada: el contrato queda registrado con la póliza «pendiente» (RN9)."""
+    if fila is None:
+        return []
+    polizas = polizas_del_mensaje(ctx.raiz, _leer_correo(ctx, mensaje_id), ctx.reglas())
+    cobertura = evaluar_cobertura(polizas, fila)
+    if cobertura is None:
+        return []
+    if not cobertura.cubre:
+        return [f"{cobertura.explicacion}; la póliza sigue pendiente"]
+    return [
+        f"el correo trae {cobertura.explicacion}. La póliza quedó «pendiente»: si la "
+        "analista lo acepta, confirme estado_poliza con contratos_confirmar_campo "
+        "(decision aceptar) para marcarla vigente"
+    ]
 
 
 def _escribir(
@@ -688,6 +823,7 @@ def _escribir(
             cambios_historial=cambios_de_insercion(fila),
             estado_poliza=fila.estado_poliza,
             avisos=avisos,
+            fila=fila,
         )
     else:
         por_id = {f.id_contrato: f for f in maestro}
@@ -707,6 +843,7 @@ def _escribir(
             cambios=cambios,
             cambios_historial=cambios,
             estado_poliza=fila.estado_poliza,
+            fila=fila,
         )
 
     # Primero el documento: si falla, el maestro no se toca. Si luego falla el maestro,

@@ -70,6 +70,14 @@ ES_ACTA = (
     "con el contrato que menciona"
 )
 
+# D144 · Póliza: "PÓLIZA DE SEGURO DE CUMPLIMIENTO No. …". No es un contrato, pero si llega
+# con el contrato en el mismo correo, sirve para proponer la póliza como vigente.
+PATRON_POLIZA = re.compile(r"^POLIZA\b")
+ES_POLIZA = (
+    "es una póliza de seguro, no un contrato ni un otrosí: se revisa con el contrato del "
+    "mismo correo al registrarlo"
+)
+
 # D141 · Identificadores tributarios de países que NO están en reglas.yaml. Solo sirven
 # para explicar el rechazo; el país se agrega en reglas.yaml (sección paises) cuando se
 # empiece a trabajar con él.
@@ -128,6 +136,8 @@ def detectar_documento(texto: str, siglas: Sequence[str]) -> Deteccion:
     acta = _clase_de_acta(normalizado)
     if acta is not None:
         return Deteccion("otro", ES_ACTA.format(clase=acta))
+    if _es_poliza(normalizado):
+        return Deteccion("otro", ES_POLIZA)
     return _otro([SIN_ENCABEZADO, *_faltantes((sin_partes, tiene_partes))])
 
 
@@ -164,6 +174,12 @@ def _clase_de_acta(normalizado: str) -> str | None:
             clase = coincidencia.group("clase")
             return f" de {clase.lower()}" if clase else ""
     return None
+
+
+def _es_poliza(normalizado: str) -> bool:
+    """D144: una de las primeras líneas empieza con "POLIZA" (la lee polizas_adjuntas.py)."""
+    lineas = [linea.strip() for linea in normalizado.splitlines() if linea.strip()]
+    return any(PATRON_POLIZA.match(linea) for linea in lineas[:LINEAS_DE_ENCABEZADO])
 
 
 def _sin_partes(normalizado: str, siglas: Sequence[str]) -> str:

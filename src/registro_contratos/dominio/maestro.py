@@ -248,7 +248,8 @@ class EntradaHistorial(BaseModel):
     confirmados: list[str] = Field(default_factory=list)  # campos que confirmó la analista
     # Lo que quedó sin resolver y no bloqueó (un duplicado con un conflicto, por ejemplo).
     revision_sin_resolver: list[Revision] = Field(default_factory=list)
-    # Solo al descartar (D143): por qué y quién. En las demás líneas no aparecen.
+    # Solo al descartar (D143) y al marcar vigente la póliza adjunta (D144, solo `por`):
+    # por qué y quién. En las demás líneas no aparecen.
     motivo: str | None = None
     por: str | None = None
 
