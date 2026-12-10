@@ -8,6 +8,8 @@ del negocio está en dominio/ (principio 1). Se van agregando paso a paso:
   Paso 8  contratos_confirmar_campo, contratos_registrar
   Paso 9  contratos_alertas, contratos_consultar_maestro
 Son las 7 herramientas del plan: con el Paso 9 el registro queda completo.
+  Paso 22 contratos_descartar (D143): la 8.ª, salida del piloto. La analista quería
+          rechazar un reenvío y no había cómo: el agente lo convertía en otra acción.
 """
 
 from dataclasses import dataclass
@@ -723,6 +725,117 @@ def _documento(ctx: Contexto, contrato: ContratoExtraido) -> bytes:
         raise ErrorHerramienta(
             f"no se pudo leer {contrato.adjunto} de {contrato.mensaje_id} para archivarlo"
         ) from error
+
+
+# --- contratos_descartar (D143, Paso 22) -------------------------------------------
+class DescartarArgs(ArgumentosMensaje):
+    motivo: Annotated[
+        str,
+        Field(
+            min_length=3,
+            max_length=300,
+            description=(
+                "Por qué la analista lo descarta, con sus palabras (por ejemplo: «es un "
+                "reenvío con un valor equivocado; el comercial enviará el correcto»)"
+            ),
+        ),
+    ]
+
+
+class ResultadoDescarte(BaseModel):
+    """Qué se hizo: el mensaje quedó cerrado sin tocar el maestro."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mensaje_id: str
+    accion: Literal["descartar"] = "descartar"
+    id_contrato: str | None  # el número que traía, si se había extraído (solo para el historial)
+    motivo: str
+    descartado_por: str
+
+
+def _resumir_descarte(resultado: ResultadoDescarte) -> str:
+    """Frase del log: sin el motivo, que son palabras libres y pueden traer datos."""
+    return f"descartar {resultado.id_contrato or '-'}"
+
+
+def _revisar_descarte(args: DescartarArgs, ctx: Contexto) -> str | None:
+    """Lo que revisan la tarjeta y la herramienta, igual en las dos: que el mensaje exista y
+    que siga pendiente. Devuelve el número del contrato que traía, si ya se extrajo."""
+    _leer_correo(ctx, args.mensaje_id)  # que exista (y que la ruta no se salga de datos/)
+    procesado = dict(_procesados(ctx)).get(args.mensaje_id)
+    if procesado is not None:
+        raise ErrorHerramienta(
+            f"el mensaje {args.mensaje_id} ya se procesó ({procesado.clasificacion}); "
+            "no se puede descartar"
+        )
+    try:
+        extraido = leer_extraccion(ctx.ruta_out(CARPETA_EXTRACCIONES), args.mensaje_id)
+    except ExtraccionDanada:
+        return None  # sin el número se puede descartar igual
+    return extraido.id_contrato.valor if extraido else None
+
+
+def _tarjeta_descarte(args: DescartarArgs, ctx: Contexto) -> str:
+    """La tarjeta: «Se cerrará msg-103 (CT-2026-004) sin cambiar el maestro; motivo: «…».»"""
+    id_contrato = _revisar_descarte(args, ctx)
+    cual = f"{args.mensaje_id} ({id_contrato})" if id_contrato else args.mensaje_id
+    return (
+        f"Se cerrará {cual} sin cambiar el maestro y no volverá a aparecer como pendiente; "
+        f"motivo: «{args.motivo}»."
+    )
+
+
+@REGISTRO.herramienta(
+    nombre="contratos_descartar",
+    descripcion=(
+        "Cierra un mensaje pendiente SIN registrarlo, cuando la analista decide que no debe "
+        "entrar al maestro (por ejemplo, un reenvío con un valor equivocado). El maestro no "
+        "cambia; el mensaje queda procesado con el motivo y deja una línea en el historial. "
+        "Úsala solo si la analista lo pide. Requiere su aprobación: al pedirla no se ejecuta; "
+        "el sistema le muestra una tarjeta y solo se ejecuta si pulsa Aprobar."
+    ),
+    argumentos=DescartarArgs,
+    requiere_confirmacion=True,
+    resumir=_resumir_descarte,
+    describir=_tarjeta_descarte,
+)
+def descartar(args: DescartarArgs, ctx: Contexto) -> Resultado[ResultadoDescarte]:
+    # 1. Las mismas revisiones de la tarjeta, con el estado de ESTE momento.
+    id_contrato = _revisar_descarte(args, ctx)
+
+    # 2. El historial primero y procesados al final, como al registrar.
+    agregar_al_historial(
+        ctx.ruta_out(CARPETA_SHAREPOINT, ARCHIVO_HISTORIAL),
+        EntradaHistorial(
+            ts=ctx.reloj(),
+            fecha=ctx.hoy,
+            mensaje_id=args.mensaje_id,
+            id_contrato=id_contrato,
+            accion="descartar",
+            motivo=args.motivo,
+            por=ctx.usuario,
+        ),
+    )
+    # En procesados cuenta como rechazado: no llegó al maestro. El motivo dice por qué.
+    marcar_procesado(
+        ctx.ruta_out(ARCHIVO_PROCESADOS),
+        _procesados(ctx),
+        args.mensaje_id,
+        MensajeProcesado(
+            clasificacion="rechazado",
+            fecha=ctx.hoy,
+            motivo=f"descartado por {ctx.usuario}: {args.motivo}",
+        ),
+    )
+    return exito(
+        ResultadoDescarte(
+            mensaje_id=args.mensaje_id,
+            id_contrato=id_contrato,
+            motivo=args.motivo,
+            descartado_por=ctx.usuario,
+        )
+    )
 
 
 # --- contratos_alertas (HU-6) ------------------------------------------------------

@@ -30,7 +30,7 @@ def test_muestra_la_herramienta_que_pide_el_modelo(
     falso = ModeloFalso([pide("contratos_leer_buzon", texto="Reviso el buzón.")])
     assert script.main([], adaptador=falso) == 0
     salida = capsys.readouterr().out
-    assert "Herramientas ofrecidas (7)" in salida
+    assert "Herramientas ofrecidas (8)" in salida
     assert "1. contratos_leer_buzon {}" in salida
     assert "Reviso el buzón." in salida
     assert "No se ejecutó ninguna herramienta" in salida

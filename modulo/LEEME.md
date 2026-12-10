@@ -6,8 +6,8 @@ Para que **otras plataformas de agentes** usen las mismas herramientas, el mismo
 
 | Pieza | Qué es | Sale de |
 |---|---|---|
-| Servidor MCP | Las herramientas del agente, para Claude o cualquier aplicación compatible con MCP: 5 en línea y las 7 en el equipo | El registro de herramientas del código |
-| `agent.md` | El comportamiento del agente (prompt v6) | `agente/prompt.md` |
+| Servidor MCP | Las herramientas del agente, para Claude o cualquier aplicación compatible con MCP: 5 en línea y las 8 en el equipo | El registro de herramientas del código |
+| `agent.md` | El comportamiento del agente (prompt v7) | `agente/prompt.md` |
 | `skill/registro-contratos/SKILL.md` | El conocimiento del proceso (v2) y los valores de las reglas (v2) | `knowledge/` y `config/reglas.yaml` |
 
 ## 1. Conectarlo en un minuto (en línea, sin instalar nada)
@@ -20,6 +20,7 @@ En **Claude** (web o Claude Desktop):
    Claude puede proponer OAuth y mostrar el aviso «No se pudo detectar el método para iniciar
    sesión»: es normal, este servidor no pide inicio de sesión. No hace falta encabezado adicional.
 4. Clic en **Agregar**. En un chat nuevo, active el conector en el menú de herramientas y pida, por ejemplo, *«lista los mensajes pendientes del buzón»*.
+5. **Use una conversación nueva, fuera de otros proyectos de Claude.** Un proyecto con otros conectores puede mezclar sus herramientas con estas, y un chat viejo puede recordar una lista anterior. Si Claude muestra menos de 5 herramientas, quite el conector, vuelva a agregarlo y abra un chat nuevo.
 
 En **Claude Code**, una sola línea:
 
@@ -43,10 +44,11 @@ En línea están las herramientas que **no cambian el maestro**. Confirmar campo
 | `contratos_validar` | sí |
 | `contratos_confirmar_campo` | no (página o equipo) |
 | `contratos_registrar` | no (página o equipo) |
+| `contratos_descartar` | no (página o equipo) |
 | `contratos_alertas` | sí |
 | `contratos_consultar_maestro` | sí |
 
-## 2. En el equipo (stdio), con las 7 herramientas
+## 2. En el equipo (stdio), con las 8 herramientas
 
 Requiere [uv](https://docs.astral.sh/uv/) y, en la carpeta del proyecto, `uv sync`.
 

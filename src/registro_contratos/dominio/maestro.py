@@ -16,7 +16,15 @@ from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+)
 
 from registro_contratos.dominio.archivos import escribir_bytes_seguro, escribir_texto_seguro
 from registro_contratos.dominio.clasificacion import (
@@ -29,6 +37,7 @@ from registro_contratos.dominio.modelos import (
     COLUMNAS_MAESTRO,
     EstadoPoliza,
     FilaMaestro,
+    sin_claves_vacias,
 )
 from registro_contratos.dominio.reglas import Reglas, slug_cliente
 from registro_contratos.dominio.validacion import describir_error_validacion
@@ -37,8 +46,9 @@ CARPETA_CONTRATOS = "Contratos"
 ARCHIVO_HISTORIAL = "historial.jsonl"
 MAXIMO_OBJETO = 200  # el máximo de la columna objeto (sección 10 del plan)
 
-# Qué se hizo en el maestro con un mensaje.
-AccionRegistro = Literal["insertar", "actualizar", "sin_cambios", "rechazar"]
+# Qué se hizo en el maestro con un mensaje. "descartar" (D143): la analista decidió cerrarlo
+# sin registrarlo, con un motivo; el maestro no cambia.
+AccionRegistro = Literal["insertar", "actualizar", "sin_cambios", "rechazar", "descartar"]
 
 
 class RegistroInvalido(ValueError):
@@ -238,6 +248,16 @@ class EntradaHistorial(BaseModel):
     confirmados: list[str] = Field(default_factory=list)  # campos que confirmó la analista
     # Lo que quedó sin resolver y no bloqueó (un duplicado con un conflicto, por ejemplo).
     revision_sin_resolver: list[Revision] = Field(default_factory=list)
+    # Solo al descartar (D143): por qué y quién. En las demás líneas no aparecen.
+    motivo: str | None = None
+    por: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _sin_campos_de_descarte_vacios(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, object]:
+        """Las líneas que no son de un descarte quedan exactamente como antes del Paso 22."""
+        return sin_claves_vacias(handler(self), "motivo", "por")
 
 
 def cambios_de_insercion(fila: FilaMaestro) -> list[Diferencia]:

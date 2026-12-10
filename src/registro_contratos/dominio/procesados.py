@@ -18,11 +18,17 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+)
 
 from registro_contratos.dominio.archivos import escribir_texto_seguro
 from registro_contratos.dominio.lectura import Lectura, Problema
-from registro_contratos.dominio.modelos import Clasificacion, FechaIso
+from registro_contratos.dominio.modelos import Clasificacion, FechaIso, sin_claves_vacias
 from registro_contratos.dominio.validacion import describir_error_validacion
 
 ARCHIVO_PROCESADOS = "procesados.json"
@@ -37,6 +43,13 @@ class MensajeProcesado(BaseModel):
     clasificacion: Clasificacion
     fecha: FechaIso  # la fecha de referencia de la ejecución (RN8)
     id_contrato: str | None = None  # None si el mensaje no llegó al maestro (rechazado)
+    # Solo si la analista lo descartó (D143): por qué. Si no, la clave no aparece.
+    motivo: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _sin_motivo_vacio(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        """Los mensajes que no se descartaron quedan escritos exactamente como antes."""
+        return sin_claves_vacias(handler(self), "motivo")
 
 
 def leer_procesados(ruta: Path) -> Lectura[tuple[str, MensajeProcesado]]:

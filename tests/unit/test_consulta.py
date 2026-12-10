@@ -137,13 +137,15 @@ def test_argumentos_invalidos_se_rechazan(ctx: Contexto, argumentos: dict[str, o
     assert resultado.error.startswith("argumentos no válidos para contratos_consultar_maestro")
 
 
-def test_las_siete_herramientas_estan_registradas() -> None:
+def test_las_ocho_herramientas_estan_registradas() -> None:
+    """Las 7 del plan y contratos_descartar (D143, Paso 22)."""
     assert [h.nombre for h in REGISTRO.todas()] == [
         "contratos_leer_buzon",
         "contratos_extraer",
         "contratos_validar",
         "contratos_confirmar_campo",
         "contratos_registrar",
+        "contratos_descartar",
         "contratos_alertas",
         "contratos_consultar_maestro",
     ]

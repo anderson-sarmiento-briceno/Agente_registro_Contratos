@@ -27,12 +27,13 @@ from registro_contratos.herramientas.base import (
 )
 from registro_contratos.herramientas.contexto import Contexto
 
-LAS_SIETE = [
+LAS_HERRAMIENTAS = [
     "contratos_leer_buzon",
     "contratos_extraer",
     "contratos_validar",
     "contratos_confirmar_campo",
     "contratos_registrar",
+    "contratos_descartar",  # la 8.ª (D143, Paso 22)
     "contratos_alertas",
     "contratos_consultar_maestro",
 ]
@@ -132,9 +133,9 @@ def test_un_tope_no_valido_se_rechaza_al_arrancar(iteraciones: str, tokens: int)
 
 
 # --- Definiciones de herramientas ----------------------------------------------------
-def test_definiciones_de_las_siete_herramientas_en_orden_fijo() -> None:
+def test_definiciones_de_las_herramientas_en_orden_fijo() -> None:
     definiciones = definiciones_de(REGISTRO)
-    assert [d.nombre for d in definiciones] == LAS_SIETE
+    assert [d.nombre for d in definiciones] == LAS_HERRAMIENTAS
     for definicion in definiciones:
         assert definicion.descripcion
         assert definicion.esquema["type"] == "object"
@@ -189,7 +190,7 @@ def test_el_modelo_falso_sigue_el_guion_y_anota_lo_enviado() -> None:
     assert len(falso.envios[0].mensajes) == 1
     assert len(falso.envios[1].mensajes) == 2
     assert falso.envios[0].sistema == "prompt"
-    assert len(falso.envios[0].herramientas) == 7
+    assert len(falso.envios[0].herramientas) == len(LAS_HERRAMIENTAS)
     assert falso.pendientes == 0
 
 

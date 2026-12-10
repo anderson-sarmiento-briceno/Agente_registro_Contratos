@@ -219,6 +219,13 @@ def texto_csv(valor: object) -> str:
     return str(valor)  # textos y Decimal: str(Decimal("520000.00")) es "520000.00"
 
 
+def sin_claves_vacias(datos: dict[str, object], *claves: str) -> dict[str, object]:
+    """Quita esas claves si su valor es None. Sirve para agregar un campo opcional a un
+    archivo que ya existe (historial, procesados) sin que todas las líneas viejas cambien:
+    el campo solo aparece cuando tiene algo (Paso 22, al descartar un mensaje)."""
+    return {k: v for k, v in datos.items() if not (k in claves and v is None)}
+
+
 # Encabezados del CSV, en orden. Una prueba verifica que coincidan con los campos del modelo.
 COLUMNAS_MAESTRO: tuple[str, ...] = (
     "id_contrato",

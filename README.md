@@ -155,6 +155,7 @@ Las mismas herramientas se ofrecen como **servidor MCP**. **Se conecta en un min
 > - **Nombre:** `Registro de Contratos`
 > - **URL:** `https://registro-contratos-onss.onrender.com/mcp`
 > - **Método de inicio de sesión:** sin autenticación («Ninguno»), **no OAuth**. Si Claude dice «No se pudo detectar el método para iniciar sesión», es normal → **Agregar**
+> - Úselo en una **conversación nueva, fuera de otros proyectos** de Claude: si muestra menos de 5 herramientas, quite el conector, agréguelo de nuevo y abra otro chat.
 >
 > En **Claude Code**: `claude mcp add --transport http registro-contratos https://registro-contratos-onss.onrender.com/mcp`
 

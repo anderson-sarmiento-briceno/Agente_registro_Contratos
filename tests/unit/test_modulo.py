@@ -85,6 +85,9 @@ def test_la_guia_dice_que_hay_en_linea() -> None:
     assert "Agregar conector personalizado" in texto
     # Claude propone OAuth por defecto: la guía dice que se elija «sin autenticación».
     assert "sin autenticación" in texto
+    # Piloto (Paso 22): un proyecto de Claude con otros conectores mezclaba las herramientas.
+    assert "fuera de otros proyectos" in texto
+    assert "menos de 5 herramientas" in texto
     assert "{{" not in texto  # la plantilla no dejó nada sin llenar
 
 
