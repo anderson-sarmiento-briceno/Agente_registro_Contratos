@@ -17,8 +17,11 @@ Ajustes del piloto (Paso 22, D141):
   "VERSIÓN PARA REVISIÓN" antes del título o en él) o que tiene la firma en blanco
   ("a los ___ días") NO está firmado: es "otro" con ese motivo. La regla de gobierno
   (punto 4) dice que se rechaza y se pide la versión firmada.
-- ACTA: un acta de inicio, de terminación o de liquidación se nombra como acta en el
-  motivo. No cambia el maestro, pero la regla de gobierno pide enviarlas.
+- ACTA: un acta de terminación o de liquidación se nombra como acta en el motivo. No
+  cambia el maestro, pero la regla de gobierno pide enviarlas.
+- ACTA DE INICIO (D145): si dice de qué contrato es, es "acta_inicio" y se procesa: su
+  fecha se compara con la fecha de inicio del maestro.
+- PÓLIZA (D144): se nombra como póliza; se lee junto con el contrato del mismo correo.
 - OTRO PAÍS: si las partes se identifican con un identificador de un país que no está en
   reglas.yaml (RFC de México, RUT de Chile…), el motivo lo dice, en vez del genérico
   "no identifica a las partes".
@@ -32,7 +35,9 @@ from typing import Literal
 
 from registro_contratos.dominio.texto import normalizar
 
-TipoDocumento = Literal["contrato", "otrosi", "otro"]
+# "acta_inicio" (D145): un acta de inicio que dice de qué contrato es. Se procesa como un
+# documento que revisa la fecha de inicio de un contrato que ya está en el maestro.
+TipoDocumento = Literal["contrato", "otrosi", "acta_inicio", "otro"]
 
 # Cuántas líneas (no vacías) del comienzo se revisan buscando el encabezado. No solo la
 # primera: un documento real puede empezar con el nombre de la empresa o un membrete.
@@ -68,6 +73,11 @@ PATRON_ACTA = re.compile(r"^ACTA\b(?:\s+DE\s+(?P<clase>[A-Z]+))?")
 ES_ACTA = (
     "es un acta{clase}, no un contrato ni un otrosí: no cambia el maestro; se archiva "
     "con el contrato que menciona"
+)
+# D145 · El acta de inicio sí se procesa: dice desde cuándo corre el contrato.
+ES_ACTA_INICIO = (
+    "es un acta de inicio: dice desde cuándo corre un contrato; se compara con la fecha "
+    "de inicio del maestro"
 )
 
 # D144 · Póliza: "PÓLIZA DE SEGURO DE CUMPLIMIENTO No. …". No es un contrato, pero si llega
@@ -134,6 +144,8 @@ def detectar_documento(texto: str, siglas: Sequence[str]) -> Deteccion:
         return _otro(_faltantes((sin_partes, tiene_partes), (SIN_MODIFICACION, modifica)))
 
     acta = _clase_de_acta(normalizado)
+    if acta == " de inicio" and PATRON_CONTRATO.search(normalizado):
+        return _si_esta_firmado(normalizado, Deteccion("acta_inicio", ES_ACTA_INICIO))
     if acta is not None:
         return Deteccion("otro", ES_ACTA.format(clase=acta))
     if _es_poliza(normalizado):

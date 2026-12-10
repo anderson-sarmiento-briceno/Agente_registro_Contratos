@@ -3,7 +3,7 @@ name: "registro-contratos"
 description: "Conocimiento del proceso de registro de contratos vigentes: qué es el maestro, cómo se clasifica cada mensaje (nuevo, actualización, duplicado, rechazado), qué campos van a revisión, las pólizas y las alertas. Úsala al trabajar con el buzón de contratos o el maestro."
 ---
 
-<!-- Archivo generado por scripts/exportar_modulo.py desde knowledge/registro-contratos.md (versión 2) y config/reglas.yaml (versión 2). No lo edite a mano: cambie la fuente y vuelva a exportar. -->
+<!-- Archivo generado por scripts/exportar_modulo.py desde knowledge/registro-contratos.md (versión 3) y config/reglas.yaml (versión 2). No lo edite a mano: cambie la fuente y vuelva a exportar. -->
 
 # Conocimiento del proceso de registro de contratos
 
@@ -44,7 +44,10 @@ El tipo se decide por el **contenido** del adjunto, nunca por el nombre del arch
 - **Contrato**: tiene un encabezado de contrato, las dos partes con su identificador y una cláusula de objeto.
 - **Otrosí**: modifica un contrato existente. Trae el número del contrato que modifica y solo los datos que cambian (por ejemplo, el valor o la fecha de fin).
 - **Contrato marco**: fija condiciones para órdenes de servicio futuras. Puede no tener un valor determinado (por demanda) o exigir pólizas solo para ciertas órdenes.
-- **Otros documentos** (una cotización, una propuesta, una pregunta): no son contratos y no se registran.
+- **Acta de inicio**: dice desde qué día corre un contrato que ya está en el maestro. Si la fecha coincide con la del maestro, no cambia nada y el acta se archiva con el contrato. Si es distinta, la fecha de inicio va a revisión y la analista decide cuál es la real. La fecha de fin no se recalcula sola.
+- **Póliza de seguro**: no es un contrato. Si llega en el mismo correo que el contrato y lo cubre (el mismo contrato, cada tipo exigido y vigente hasta el fin del contrato), al registrar se avisa, y la analista puede marcarla **vigente** con su aprobación.
+- **Borrador** (dice «BORRADOR» o la firma está en blanco): no está firmado. Se rechaza y se pide la versión firmada.
+- **Otros documentos** (una cotización, una propuesta, una pregunta, un acta de terminación o de liquidación): no se registran.
 
 ## Clasificaciones
 
@@ -53,7 +56,9 @@ Cada mensaje queda en una de cuatro clasificaciones:
 - **nuevo**: el contrato no coincide con ninguno del maestro. Se agrega una fila. Si el cliente ya tiene otros contratos y ninguno coincide, igual es nuevo, pero llega con un aviso para que la analista revise que no sea el mismo contrato escrito distinto.
 - **actualizacion**: el documento corresponde a un contrato que ya está en el maestro y cambia algún dato (valor, moneda, fechas o póliza), o es un otrosí. Se modifica esa fila y el cambio queda en el historial.
 - **duplicado**: el contrato ya está en el maestro con los mismos datos (el mismo número, valor y fechas). No se escribe nada; el mensaje solo se marca como procesado.
-- **rechazado**: el mensaje no trae un contrato (sin adjunto, o un documento sin partes ni objeto), o es un otrosí de un contrato que no está en el maestro. No se escribe nada y se informa el motivo.
+- **rechazado**: el mensaje no trae un contrato (sin adjunto, o un documento sin partes ni objeto), o es un otrosí o un acta de un contrato que no está en el maestro. No se escribe nada y se informa el motivo. Un mensaje que la analista **descarta** (por ejemplo, un reenvío con un valor equivocado) también queda así, con su motivo.
+- Un otrosí que no dice el número del contrato se asocia al único contrato del cliente; si el cliente tiene varios, se rechaza y se pide el número al comercial.
+- Un contrato que llega otra vez con **otro valor** y sin otrosí deja el valor en revisión: un cambio de valor de verdad llega con un otrosí.
 
 Para saber si un contrato ya está en el maestro se busca, en este orden: por el **mismo número** de contrato; por el **mismo identificador del cliente con el mismo valor y las mismas fechas**; y por el **mismo identificador del cliente con un objeto muy parecido**.
 
@@ -81,7 +86,7 @@ Para saber si un contrato ya está en el maestro se busca, en este orden: por el
 ## Archivo de los documentos
 
 - Cada documento registrado se archiva en `Contratos/<año de inicio>/<cliente>/<número de contrato>.<extensión>`, dentro de la copia de trabajo de SharePoint.
-- Un otrosí se archiva **al lado** del contrato que modifica (por ejemplo, `CT-2026-011_otrosi-1.txt`), sin reemplazar el original.
+- Un otrosí se archiva **al lado** del contrato que modifica (por ejemplo, `CT-2026-011_otrosi-1.txt`), sin reemplazar el original. Igual el acta de inicio (`CT-2026-006_acta-inicio.txt`) y la póliza que la analista marcó vigente (`CT-2026-021_poliza_msg-107.txt`).
 - Cada mensaje procesado deja una línea en el historial, y procesarlo dos veces no duplica nada.
 
 ## Reporte de alertas

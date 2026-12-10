@@ -8,7 +8,7 @@ Para que **otras plataformas de agentes** usen las mismas herramientas, el mismo
 |---|---|---|
 | Servidor MCP | Las herramientas del agente, para Claude o cualquier aplicación compatible con MCP: 5 en línea y las 8 en el equipo | El registro de herramientas del código |
 | `agent.md` | El comportamiento del agente (prompt v7) | `agente/prompt.md` |
-| `skill/registro-contratos/SKILL.md` | El conocimiento del proceso (v2) y los valores de las reglas (v2) | `knowledge/` y `config/reglas.yaml` |
+| `skill/registro-contratos/SKILL.md` | El conocimiento del proceso (v3) y los valores de las reglas (v2) | `knowledge/` y `config/reglas.yaml` |
 
 ## 1. Conectarlo en un minuto (en línea, sin instalar nada)
 

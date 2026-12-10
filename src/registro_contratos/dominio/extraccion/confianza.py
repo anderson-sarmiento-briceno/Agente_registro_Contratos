@@ -44,6 +44,7 @@ CONFIANZA_POR_METODO: dict[str, float] = {
     "plazo_no_coincide": 0.6,  # las fechas escritas no cuadran con los meses de plazo
     "fecha_firma_sin_dia": 0.5,  # "en el mes de agosto de 2026": se toma el día 1
     "derivada_de_firma_sin_dia": 0.5,  # calculada a partir de esa firma sin día
+    "acta_de_inicio": 0.9,  # D145: "En Cali, el veinte (20) de febrero de 2026, … inicio"
     # --- pólizas
     "clausula_garantias": 0.9,  # "constituirá … póliza de cumplimiento"
     "sin_mencion_de_poliza": 0.85,  # el texto no habla de pólizas: no requiere
@@ -76,6 +77,7 @@ Metodo = Literal[
     "plazo_no_coincide",
     "fecha_firma_sin_dia",
     "derivada_de_firma_sin_dia",
+    "acta_de_inicio",
     "clausula_garantias",
     "sin_mencion_de_poliza",
     "poliza_condicional",
@@ -122,7 +124,7 @@ def no_encontrado[T](nota: str | None = None) -> CampoExtraido[T]:
     return CampoExtraido[T](valor=None, confianza=0.0, metodo="no_encontrado", nota=nota)
 
 
-TipoDocumentoContractual = Literal["contrato", "otrosi"]
+TipoDocumentoContractual = Literal["contrato", "otrosi", "acta_inicio"]
 
 # Los campos que van al maestro: son los únicos que pueden quedar "en revisión".
 # (fecha_firma no está porque no se registra; solo sirve para calcular otras fechas.)
@@ -174,11 +176,13 @@ class ContratoExtraido(BaseModel):
     tipo_documento: TipoDocumentoContractual
     fecha_extraccion: date  # la fecha de referencia de la ejecución (RN8)
 
-    id_contrato: CampoExtraido[str]  # en un otrosí: el contrato que modifica
+    id_contrato: CampoExtraido[str]  # en un otrosí o un acta: el contrato al que se refiere
     numero_otrosi: str | None = None
-    cliente: CampoExtraido[str]
-    nit_cliente: CampoExtraido[str]
-    pais: CampoExtraido[Pais]
+    # En None solo en un acta de inicio (D145): el acta no trata las partes; se encuentra
+    # el contrato por su número.
+    cliente: CampoExtraido[str] | None
+    nit_cliente: CampoExtraido[str] | None
+    pais: CampoExtraido[Pais] | None
     objeto: CampoExtraido[str] | None
     valor: CampoExtraido[Decimal] | None
     valor_indeterminado: bool = False

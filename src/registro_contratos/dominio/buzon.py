@@ -24,7 +24,7 @@ from registro_contratos.dominio.lectura import (
 from registro_contratos.dominio.modelos import Comercial, Correo
 from registro_contratos.dominio.reglas import Reglas
 
-TipoDocumentoMensaje = Literal["contrato", "otrosi", "ninguno"]
+TipoDocumentoMensaje = Literal["contrato", "otrosi", "acta_inicio", "ninguno"]
 
 
 class MensajeBuzon(BaseModel):
@@ -135,10 +135,11 @@ def revisar_mensaje(
 
 @dataclass(frozen=True)
 class DocumentoContractual:
-    """Un adjunto que es un contrato u otrosí, con su texto (para extraerlo)."""
+    """Un adjunto que es un contrato, un otrosí o un acta de inicio (D145), con su texto
+    (para extraerlo)."""
 
     adjunto: str
-    tipo: Literal["contrato", "otrosi"]
+    tipo: Literal["contrato", "otrosi", "acta_inicio"]
     motivo: str
     texto: str
 

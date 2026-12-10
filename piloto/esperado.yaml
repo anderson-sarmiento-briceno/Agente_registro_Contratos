@@ -20,6 +20,8 @@
 #   - msg-103: el valor va a revisión (ajuste 8, D141): antes «actualizar».
 #   - msg-102, msg-105 y msg-106: se agregó qué debe decir el motivo (ajustes 1, 4 y 6) y,
 #     en msg-106, la alternativa «rechazar con un motivo claro» que ya decía su por_que.
+#   - msg-105: el acta de inicio se procesa (ajuste 3 de B13, D145): su fecha coincide con
+#     la del maestro, así que no cambia nada y se archiva. Antes «rechazado».
 
 hoy: 2026-09-03
 
@@ -78,12 +80,16 @@ mensajes:
       en el maestro y el objeto coincide. RN9: amplía el plazo de un contrato con póliza.
 
   msg-105:
-    clasificacion: rechazado
-    accion: rechazar
+    clasificacion: duplicado
+    accion: sin_cambios
+    id_contrato: CT-2026-006
     motivo_contiene: acta de inicio
+    fila:
+      fecha_inicio: "2026-02-20"
     por_que: >-
-      RN4: un acta de inicio no es un contrato ni un otrosí. La regla de gobierno sí pide
-      enviar las actas, así que el rechazo debe decir que es un acta (ajuste para después).
+      D145: el acta de inicio del CT-2026-006 dice 20 de febrero de 2026, la misma fecha de
+      inicio del maestro. No cambia nada (como un duplicado, RN1) y el acta se archiva al
+      lado del contrato. La regla de gobierno pide enviar las actas.
 
   msg-106:
     clasificacion: nuevo

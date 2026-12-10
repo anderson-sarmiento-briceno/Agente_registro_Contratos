@@ -157,8 +157,8 @@ def test_un_otrosi_borrador_tampoco_pasa() -> None:
 @pytest.mark.parametrize(
     ("encabezado", "clase"),
     [
-        ("ACTA DE INICIO DEL CONTRATO No. CT-1", " de inicio"),
         ("Acta de liquidación", " de liquidacion"),
+        ("ACTA DE TERMINACIÓN", " de terminacion"),
         ("ACTA", ""),
     ],
 )
@@ -166,6 +166,19 @@ def test_un_acta_se_nombra_como_acta(encabezado: str, clase: str) -> None:
     deteccion = _detectar(encabezado + "\n" + PARTES)
     assert deteccion.tipo == "otro"
     assert deteccion.motivo.startswith(f"es un acta{clase}, no un contrato ni un otrosí")
+
+
+def test_el_acta_de_inicio_de_un_contrato_se_procesa() -> None:
+    """D145: el acta de inicio que nombra un contrato se compara con el maestro."""
+    deteccion = _detectar("ACTA DE INICIO DEL CONTRATO No. CT-1\nEn Cali, el 1 de mayo de 2026.")
+    assert deteccion.tipo == "acta_inicio"
+    assert deteccion.motivo.startswith("es un acta de inicio")
+
+
+def test_un_acta_de_inicio_sin_contrato_no_se_procesa() -> None:
+    deteccion = _detectar("ACTA DE INICIO\nSe reunieron las partes.")
+    assert deteccion.tipo == "otro"
+    assert deteccion.motivo.startswith("es un acta de inicio, no un contrato ni un otrosí")
 
 
 def test_un_identificador_de_otro_pais_se_explica() -> None:

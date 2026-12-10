@@ -801,6 +801,8 @@ def _escribir(
     if validacion.clasificacion == "rechazado":
         return _Escrito(accion="rechazar", id_contrato=None)
     if validacion.clasificacion == "duplicado":
+        if contrato is not None and contrato.tipo_documento == "acta_inicio":
+            return _archivar_acta(ctx, validacion, contrato, carpeta)
         return _Escrito(accion="sin_cambios", id_contrato=validacion.id_contrato_existente)
     if contrato is None:  # nuevo y actualización siempre vienen de una extracción
         raise RegistroInvalido("falta la extracción del mensaje")
@@ -851,6 +853,23 @@ def _escribir(
     archivar(carpeta, ruta, contenido)
     escribir_maestro(carpeta / ARCHIVO_MAESTRO, filas)
     return escrito
+
+
+def _archivar_acta(
+    ctx: Contexto, validacion: Validacion, acta: ContratoExtraido, carpeta: Path
+) -> _Escrito:
+    """D145: un acta de inicio que confirma la fecha del maestro no cambia ninguna fila,
+    pero es la evidencia de que el contrato empezó: se archiva al lado del contrato
+    (CT-2026-006_acta-inicio.txt)."""
+    fila = next(
+        (f for f in maestro_vigente(ctx) if f.id_contrato == validacion.id_contrato_existente),
+        None,
+    )
+    if fila is None:
+        raise RegistroInvalido(f"el {validacion.id_contrato_existente} ya no está en el maestro")
+    ruta = ruta_documento_al_lado(fila, acta, Path(acta.adjunto).suffix or ".txt")
+    archivar(carpeta, ruta, _documento(ctx, acta))
+    return _Escrito(accion="sin_cambios", id_contrato=fila.id_contrato, documento=ruta)
 
 
 def _documento(ctx: Contexto, contrato: ContratoExtraido) -> bytes:

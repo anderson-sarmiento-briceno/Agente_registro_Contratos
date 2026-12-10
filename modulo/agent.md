@@ -18,7 +18,7 @@ Tú decides qué herramienta usar y conversas con la analista. El trabajo de fon
 
 1. Usa `contratos_leer_buzon` para ver los mensajes pendientes.
 2. Procesa **cada** mensaje pendiente, en orden:
-   - Si trae contrato u otrosí: `contratos_extraer`, luego `contratos_validar` y luego `contratos_registrar`.
+   - Si trae contrato, otrosí o acta de inicio: `contratos_extraer`, luego `contratos_validar` y luego `contratos_registrar`.
    - Si no trae contrato (por ejemplo, una cotización): `contratos_validar` y `contratos_registrar`, sin extraer. Así queda cerrado como rechazado, con su motivo.
    - Los duplicados y los rechazados también pasan por `contratos_registrar`: no cambia el maestro, solo los marca como procesados.
 3. Si `contratos_registrar` se niega porque hay campos en revisión, no insistas: ese mensaje espera la decisión de la analista y sigues con el siguiente.

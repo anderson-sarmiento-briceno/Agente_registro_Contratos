@@ -100,6 +100,8 @@ def clasificar(
     contrato: ContratoExtraido, maestro: Sequence[FilaMaestro], reglas: Reglas
 ) -> Validacion:
     """Aplica RN1 a RN5 a una extracción. `maestro` es la lista de filas vigentes."""
+    if contrato.tipo_documento == "acta_inicio":
+        return _clasificar_acta_de_inicio(contrato, maestro)
     id_documento = contrato.id_contrato.valor
     encontrada = _buscar_en_maestro(contrato, maestro, reglas)
 
@@ -182,6 +184,79 @@ def clasificar(
     )
 
 
+def _clasificar_acta_de_inicio(
+    acta: ContratoExtraido, maestro: Sequence[FilaMaestro]
+) -> Validacion:
+    """D145: un acta de inicio dice desde cuándo corre un contrato que ya está en el maestro.
+    - Sin número, o de un contrato que no está: se rechaza (no se adivina de cuál es).
+    - Con la misma fecha de inicio: no cambia nada (como un duplicado); se archiva.
+    - Con otra fecha: la fecha de inicio va a revisión. La analista decide cuál es la real;
+      el maestro solo cambia con su confirmación (principio 3).
+    La fecha de fin no se recalcula: si el plazo corre desde el acta, se avisa para que la
+    analista la revise (no se inventa un valor)."""
+    numero = acta.id_contrato.valor
+    if numero is None:
+        return rechazar(
+            acta.mensaje_id,
+            "es un acta de inicio que no dice el número del contrato: pídaselo al comercial",
+        )
+    fila = next((f for f in maestro if f.id_contrato == numero), None)
+    if fila is None:
+        return rechazar(
+            acta.mensaje_id,
+            f"es un acta de inicio del {numero}, que no está en el maestro: no hay una fila "
+            "que revisar (RN2)",
+            numero,
+        )
+    inicio = acta.fecha_inicio.valor if acta.fecha_inicio else None
+    if inicio is None:
+        return rechazar(
+            acta.mensaje_id, f"es un acta de inicio del {numero} que no dice la fecha", numero
+        )
+    if inicio == fila.fecha_inicio:
+        return Validacion(
+            mensaje_id=acta.mensaje_id,
+            clasificacion="duplicado",
+            motivo=f"es el acta de inicio del {numero}: confirma la fecha de inicio que ya "
+            f"tiene el maestro ({inicio.isoformat()}); no cambia nada y se archiva con el "
+            "contrato (RN1)",
+            id_contrato=numero,
+            id_contrato_existente=numero,
+            coincidencia="id_contrato",
+            avisos=list(acta.avisos),
+        )
+
+    diferencia = Diferencia(
+        campo="fecha_inicio", antes=texto_csv(fila.fecha_inicio), ahora=texto_csv(inicio)
+    )
+    confirmada = acta.fecha_inicio is not None and (
+        acta.fecha_inicio.metodo == "confirmado_por_persona"
+    )
+    revision = [] if confirmada else [
+        Revision(
+            campo="fecha_inicio",
+            motivo=f"el acta de inicio dice {diferencia.ahora} y el maestro "
+            f"{diferencia.antes}: confirme cuál es la fecha de inicio real",
+        )
+    ]
+    return Validacion(
+        mensaje_id=acta.mensaje_id,
+        clasificacion="actualizacion",
+        motivo=f"es el acta de inicio del {numero}, con una fecha de inicio distinta a la del "
+        "maestro (RN2)",
+        id_contrato=numero,
+        id_contrato_existente=numero,
+        coincidencia="id_contrato",
+        requiere_revision=revision,
+        diferencias=[diferencia],
+        avisos=[
+            *acta.avisos,
+            f"si el plazo del {numero} corre desde el acta, revise también la fecha de fin "
+            f"(hoy {fila.fecha_fin.isoformat()}): no se recalcula sola",
+        ],
+    )
+
+
 def _valor_cambia_sin_otrosi(
     contrato: ContratoExtraido, diferencias: list[Diferencia]
 ) -> list[Revision]:
@@ -231,7 +306,7 @@ def _filas_del_cliente(
     contrato: ContratoExtraido, maestro: Sequence[FilaMaestro]
 ) -> list[FilaMaestro]:
     """Las filas del maestro con el mismo NIT del cliente (D7: primero por NIT)."""
-    nit = contrato.nit_cliente.valor
+    nit = _valor(contrato, "nit_cliente")
     return [fila for fila in maestro if nit is not None and fila.nit_cliente == nit]
 
 
@@ -299,9 +374,11 @@ def _conflictos(
     de bloquear: ella lo revisó y decidió seguir (decisión del Paso 8). El maestro no
     cambia por eso: el NIT y el país no están en CAMPOS_COMPARADOS."""
     conflictos = []
-    nit = contrato.nit_cliente.valor
-    nit_confirmado = contrato.nit_cliente.metodo == "confirmado_por_persona"
-    pais_confirmado = contrato.pais.metodo == "confirmado_por_persona"
+    # Un acta de inicio no trata las partes (D145): no hay NIT ni país que revisar.
+    campo_nit, campo_pais = _campo(contrato, "nit_cliente"), _campo(contrato, "pais")
+    nit = campo_nit.valor if campo_nit else None
+    nit_confirmado = campo_nit is not None and campo_nit.metodo == "confirmado_por_persona"
+    pais_confirmado = campo_pais is not None and campo_pais.metodo == "confirmado_por_persona"
     if nit is not None and nit != fila.nit_cliente and not nit_confirmado:
         conflictos.append(
             Revision(
@@ -310,7 +387,7 @@ def _conflictos(
                 f"es del NIT {fila.nit_cliente}",
             )
         )
-    pais = contrato.pais.valor
+    pais = campo_pais.valor if campo_pais else None
     if pais is not None and pais != fila.pais and not pais_confirmado:
         conflictos.append(
             Revision(

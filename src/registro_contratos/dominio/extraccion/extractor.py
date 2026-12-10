@@ -120,6 +120,8 @@ def extraer_contrato(
     tiene un problema que impide leerlo bien. Quien llama los convierte en un mensaje."""
     if not texto.strip():
         raise DocumentoVacio("el documento no tiene texto")
+    if tipo_documento == "acta_inicio":
+        return Extraccion(_extraer_acta_de_inicio(mensaje_id, adjunto, texto, hoy), [])
     es_otrosi = tipo_documento == "otrosi"
     parrafos = _parrafos(texto)
     partes = leer_partes(texto, reglas)
@@ -154,6 +156,49 @@ def extraer_contrato(
         avisos=fechas.avisos,
     )
     return Extraccion(contrato=contrato, nombres_sensibles=partes.representantes)
+
+
+def _extraer_acta_de_inicio(
+    mensaje_id: str, adjunto: str, texto: str, hoy: date
+) -> ContratoExtraido:
+    """D145: de un acta de inicio solo se leen dos datos: el número del contrato (en el
+    encabezado, "ACTA DE INICIO DEL CONTRATO No. CT-2026-006") y la fecha del acta, que es
+    la fecha de inicio ("En Cali, el veinte (20) de febrero de 2026, …"). Todo lo demás
+    queda en None: el acta no lo trata. Sin número NO se genera un AUTO-…: un acta no crea
+    un contrato, y la clasificación la rechaza pidiendo el número.
+    Los nombres de las personas que firman no se leen (principio 5)."""
+    numero = PATRON_NUMERO.search(
+        normalizar("\n".join(texto.splitlines()[:LINEAS_DE_ENCABEZADO]))
+    )
+    id_contrato: CampoExtraido[str] = (
+        campo(numero.group("codigo"), "encabezado")
+        if numero
+        else no_encontrado("el acta no dice el número del contrato")
+    )
+    fechas = fechas_en(normalizar(texto))  # la primera fecha del acta es la del acta
+    fecha: CampoExtraido[date] = (
+        campo(fechas[0].fecha, "acta_de_inicio")
+        if fechas
+        else no_encontrado("el acta no dice la fecha")
+    )
+    return ContratoExtraido(
+        mensaje_id=mensaje_id,
+        adjunto=adjunto,
+        tipo_documento="acta_inicio",
+        fecha_extraccion=hoy,
+        id_contrato=id_contrato,
+        cliente=None,
+        nit_cliente=None,
+        pais=None,
+        objeto=None,
+        valor=None,
+        moneda=None,
+        fecha_firma=fecha,
+        fecha_inicio=fecha,
+        fecha_fin=None,
+        requiere_poliza=None,
+        tipo_poliza=None,
+    )
 
 
 def siguiente_id_automatico(anio: int, ids_existentes: Collection[str]) -> str:

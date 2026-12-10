@@ -194,6 +194,8 @@ def ruta_documento_al_lado(fila: FilaMaestro, contrato: ContratoExtraido, extens
     carpeta = PurePosixPath(fila.ruta_sharepoint).parent
     if contrato.tipo_documento == "otrosi" and contrato.numero_otrosi:
         nombre = f"{fila.id_contrato}_otrosi-{contrato.numero_otrosi}{extension}"
+    elif contrato.tipo_documento == "acta_inicio":  # D145: CT-2026-006_acta-inicio.txt
+        nombre = f"{fila.id_contrato}_acta-inicio{extension}"
     else:
         nombre = f"{fila.id_contrato}_{contrato.mensaje_id}{extension}"
     return (carpeta / nombre).as_posix()
