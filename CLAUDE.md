@@ -61,6 +61,7 @@ Léelo completo antes de trabajar en este proyecto.
   - Guía del conector: una conversación nueva, fuera de otros proyectos.
   - Prompt **v7**, conocimiento **v3**. 740 pruebas + 15 de JS.
 - Ronda real con el prompt v7 (aprobada): E1, E3 y E9 a E11 × 3, todo cumple (obligatorios y deseables), ≈ US$0,042. En E11 el modelo usó `contratos_descartar` las 3 veces.
+- Push de los ajustes del piloto (2026-12-09) y prueba real en Render (aprobada): 1 mensaje, buzón completo, 18 herramientas, ≈ US$0,0054. Resultado igual al esperado: CM-2026-03 sin registrar con sus 4 campos en revisión; el agente ofreció descartar sin usarlo; 0 avisos.
 - **Pendiente:**
   - la reunión con la gerencia (B9, países, actas de terminación);
   - enviar los acuses (integración con el correo).
